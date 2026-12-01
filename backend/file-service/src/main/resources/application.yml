@@ -1,0 +1,65 @@
+server:
+  port: 9108
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:classpath:foodorder-feign-resilience.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: file-service
+  servlet:
+    multipart:
+      # 与 LocalFileStorageService.MAX_IMAGE_SIZE(5MB) 对齐：原为 10MB，
+      # 超过 5MB 的请求体会被完整接收缓冲后才在业务层拒掉，白吃一遍 IO 与磁盘临时空间。
+      # 容器层直接挡掉更省，且不改变任何合法上传的结果（>5MB 本来就是拒绝）。
+      max-file-size: 5MB
+      max-request-size: 6MB
+  web:
+    resources:
+      static-locations: classpath:/static/,file:${UPLOAD_PATH:./uploads}/
+    static-path-pattern: /static/**
+  mvc:
+    static-path-pattern: /static/**
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+
+upload:
+  path: ${UPLOAD_PATH:./uploads}
+  # 单用户跨实例共享的上传保护：默认每分钟 20 次、累计 100 MiB。
+  request-limit: ${UPLOAD_REQUEST_LIMIT:20}
+  rate-window: ${UPLOAD_RATE_WINDOW:1m}
+  user-quota-bytes: ${UPLOAD_USER_QUOTA_BYTES:104857600}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+foodorder:
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:file-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    outbound-tokens:
+      order-service: ${FILE_TO_ORDER_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}
+  file:
+    private-evidence:
+      enabled: ${PRIVATE_EVIDENCE_STORAGE_ENABLED:false}
+      path: ${PRIVATE_EVIDENCE_PATH:./private-evidence}

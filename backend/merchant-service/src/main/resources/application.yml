@@ -1,0 +1,125 @@
+server:
+  port: 9102
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:classpath:foodorder-feign-resilience.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: merchant-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_HOST_PORT:13306}/merchant_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${MYSQL_USE_SSL:true}}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+      # 摘要缓存读在列表展示路径上，是同步阻塞调用。不配则 Lettuce 默认 60s：
+      # Redis 卡住（而非拒连）时会占住请求线程满 60 秒，池耗尽后拖垮整个服务。
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.foodorder.merchant.entity
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+foodorder:
+  # 商家通知 outbox 单批绝对扫描预算；必须小于 PROCESSING 陈旧租约回收窗口（5m）。
+  merchant:
+    withdrawal-reminder:
+      enabled: ${MERCHANT_WITHDRAWAL_REMINDER_ENABLED:false}
+      merchant-ids: ${MERCHANT_WITHDRAWAL_REMINDER_MERCHANT_IDS:}
+      batch-deadline: 30s
+      # rule-version / review-after / ready-after / unknown-after 无经营默认值，须明确配置。
+    withdrawal-reconciliation:
+      case-enabled: ${MERCHANT_RECONCILIATION_CASE_ENABLED:false}
+      adopt-pending-enabled: ${MERCHANT_RECONCILIATION_ADOPT_ENABLED:false}
+      reclassify-enabled: ${MERCHANT_RECONCILIATION_RECLASSIFY_ENABLED:false}
+      merchant-ids: ${MERCHANT_RECONCILIATION_MERCHANT_IDS:}
+      # batch-ref / backup-restore-ref / target-server-uuid 必须由已审核清单显式提供。
+    payout:
+      start-enabled: ${MERCHANT_PAYOUT_START_ENABLED:false}
+      # 平台付款账户引用通过 foodorder.merchant.payout.payer-accounts 显式配置；不提供经营默认值。
+    # 名单内门店关闭新建时拒绝新申请；已存在的 V2 原请求及审核不受新建开关影响。
+    withdrawal-v2:
+      create-enabled: ${MERCHANT_WITHDRAWAL_V2_CREATE_ENABLED:false}
+      merchant-ids: ${MERCHANT_WITHDRAWAL_V2_MERCHANT_IDS:}
+    chat:
+      create-enabled: ${MERCHANT_CHAT_CREATE_ENABLED:false}
+      send-enabled: ${MERCHANT_CHAT_SEND_ENABLED:false}
+    settlement-v2:
+      create-enabled: ${MERCHANT_SETTLEMENT_V2_CREATE_ENABLED:false}
+      merchant-ids: ${MERCHANT_SETTLEMENT_V2_MERCHANT_IDS:}
+      # No default business wait. Supply --foodorder.merchant.settlement-v2.wait-period only after deciding it.
+      commission-bps: ${MERCHANT_SETTLEMENT_V2_COMMISSION_BPS:0}
+      goods-commission-enabled: ${MERCHANT_GOODS_COMMISSION_ENABLED:false}
+      statements-enabled: ${MERCHANT_STATEMENTS_ENABLED:false}
+    notification-dispatch:
+      batch-deadline: ${MERCHANT_NOTIFICATION_DISPATCH_BATCH_DEADLINE:60s}
+  # 管理后台三路远程统计共享一个绝对 deadline；覆盖提交、线程池排队和等待。
+  # Feign 默认 read timeout 为 3s；本地两条商家计数各有独立 2s statement timeout。
+  dashboard-remote:
+    deadline: ${MERCHANT_DASHBOARD_REMOTE_DEADLINE:4s}
+  # 商家助手结算汇总的整次请求预算；覆盖 owner 门店查询及所有分批账户/流水/提现查询。
+  # 单条聚合 SQL 仍有 2s statement timeout；总预算耗尽时整体返回 503，不返回部分汇总。
+  merchant-assistant-settlement:
+    deadline: ${MERCHANT_ASSISTANT_SETTLEMENT_DEADLINE:4s}
+  # owner 维度的内部 List 响应与 keyset 单页统一上限；全量统计由调用方逐页收集，禁止静默截断。
+  merchant-owner-query:
+    response-limit: ${MERCHANT_OWNER_QUERY_RESPONSE_LIMIT:100}
+  # 商家摘要读缓存（order/review/marketing 等服务每个列表页批量拉取店名/logo）。
+  # 仅读缓存、可整体关闭；改店资料后主动失效，开店申请后清墓碑；
+  # 摘要不含 status/isOpen/rating，审核/开关店/评分刷新无需失效。
+  merchant-summary-cache:
+    enabled: ${MERCHANT_SUMMARY_CACHE_ENABLED:true}
+    ttl: ${MERCHANT_SUMMARY_CACHE_TTL:10m}
+    missing-ttl: ${MERCHANT_MISSING_CACHE_TTL:60s}
+    ttl-jitter: ${MERCHANT_SUMMARY_CACHE_TTL_JITTER:60s}
+  # 用户端店铺浏览缓存（首页列表 + 详情）。仅读缓存、可整体关闭；改店资料/审核通过
+  # 主动失效详情；评分推送与开关店的展示延迟由 TTL 兜底（默认 60s）。
+  merchant-browse-cache:
+    enabled: ${MERCHANT_BROWSE_CACHE_ENABLED:true}
+    detail-ttl: ${MERCHANT_DETAIL_CACHE_TTL:60s}
+    first-page-ttl: ${MERCHANT_FIRST_PAGE_CACHE_TTL:30s}
+    missing-ttl: ${MERCHANT_BROWSE_MISSING_CACHE_TTL:60s}
+    ttl-jitter: ${MERCHANT_BROWSE_CACHE_TTL_JITTER:10s}
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:merchant-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    # Pairwise credentials for every Feign target; an unmapped target fails
+    # closed on first call instead of falling back to the shared token.
+    outbound-tokens:
+      auth-user-service: ${MERCHANT_TO_AUTH_USER_INTERNAL_TOKEN:}
+      product-service: ${MERCHANT_TO_PRODUCT_INTERNAL_TOKEN:}
+      order-service: ${MERCHANT_TO_ORDER_INTERNAL_TOKEN:}
+      notification-service: ${MERCHANT_TO_NOTIFICATION_INTERNAL_TOKEN:}
+    # Callers permitted on this service's internal endpoints; once this map
+    # exists, unknown callers and the legacy shared token are both rejected.
+    inbound-tokens:
+      order-service: ${ORDER_TO_MERCHANT_INTERNAL_TOKEN:}
+      ai-chat-service: ${AI_CHAT_TO_MERCHANT_INTERNAL_TOKEN:}
+      product-service: ${PRODUCT_TO_MERCHANT_INTERNAL_TOKEN:}
+      marketing-service: ${MARKETING_TO_MERCHANT_INTERNAL_TOKEN:}
+      seckill-service: ${SECKILL_TO_MERCHANT_INTERNAL_TOKEN:}
+      review-service: ${REVIEW_TO_MERCHANT_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}

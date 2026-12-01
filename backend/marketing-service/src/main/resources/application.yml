@@ -1,0 +1,72 @@
+server:
+  port: 9105
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:classpath:foodorder-feign-resilience.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: marketing-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_HOST_PORT:13306}/marketing_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${MYSQL_USE_SSL:true}}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+      # 活动缓存在下单折扣计算路径上，是同步阻塞调用。不配则 Lettuce 默认 60s：
+      # Redis 卡住（而非拒连）时会占住请求线程满 60 秒，池耗尽后拖垮整个服务。
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.foodorder.marketing.entity
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+foodorder:
+  # Legacy active activity list has no pagination; public-limit applies
+  # independently to platform and merchant layers. Activities beyond the cap
+  # are not returned or considered by discount calculation. Keep active
+  # activities within the cap, or raise it deliberately (maximum 500).
+  activity-browse:
+    public-limit: ${ACTIVITY_BROWSE_PUBLIC_LIMIT:100}
+  # 活动读缓存（下单折扣计算 + 店铺页活动展示的高频读路径）。分平台/商家两层 key，
+  # 平台活动变更无需清全部商家 key；读侧按时间窗过滤已过期活动，折扣不会多算。
+  # 仅读缓存、可整体关闭；活动增删改提交后主动失效对应层。
+  activity-cache:
+    enabled: ${ACTIVITY_CACHE_ENABLED:true}
+    ttl: ${ACTIVITY_CACHE_TTL:30s}
+    ttl-jitter: ${ACTIVITY_CACHE_TTL_JITTER:10s}
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:marketing-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    # Pairwise credentials for every Feign target; an unmapped target fails
+    # closed on first call instead of falling back to the shared token.
+    outbound-tokens:
+      merchant-service: ${MARKETING_TO_MERCHANT_INTERNAL_TOKEN:}
+    # Callers permitted on this service's internal endpoints; once this map
+    # exists, unknown callers and the legacy shared token are both rejected.
+    inbound-tokens:
+      order-service: ${ORDER_TO_MARKETING_INTERNAL_TOKEN:}
+      ai-chat-service: ${AI_CHAT_TO_MARKETING_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}

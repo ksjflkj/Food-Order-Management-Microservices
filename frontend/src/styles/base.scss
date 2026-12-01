@@ -1,0 +1,400 @@
+@use './tokens.scss';
+@use './console-polish.scss';
+@use './aux-polish.scss';
+
+/* ---------- Reset ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+}
+
+/* 彻底解决 Element Plus 弹窗/抽屉打开时页面抖动与左移 */
+body.el-popup-parent--hidden,
+.el-popup-parent--hidden {
+  padding-right: 0 !important;
+  overflow: hidden !important;
+}
+
+/* 彻底清除 AppDrawer 内部的 Element Plus 默认 header 32px 下间距 */
+.app-drawer-wrapper {
+  .el-drawer__header {
+    padding: 0 !important;
+    margin: 0 !important;
+    margin-bottom: 0 !important;
+    border-bottom: none !important;
+  }
+  .el-drawer__body {
+    padding: 0 !important;
+  }
+  .el-drawer__footer {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
+
+body {
+  font-family: var(--font-family);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--gray-900);
+  background: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* 注意：不要给 body 加常驻的背景/文字色过渡——
+   * View Transition 的新快照是实时渲染的，内部若还在渐变，
+   * 圆形揭示结束时会出现一次整体色跳（表现为"闪过"）。 */
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 10001;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 16px;
+  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  transform: translateY(calc(-100% - 24px));
+}
+.skip-link:focus { transform: translateY(0); }
+#app-content { scroll-margin-top: 128px; }
+#console-content { scroll-margin-top: 80px; }
+#portal-content { scroll-margin-top: calc(var(--portal-nav-height, 64px) + 16px); }
+#auth-content { scroll-margin-top: 16px; }
+
+.app-dialog-body, .app-drawer-body { overscroll-behavior: contain; }
+
+#app {
+  min-height: 100vh;
+  position: relative;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+button {
+  font-family: inherit;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+::selection {
+  background: var(--brand-100);
+  color: var(--brand-600);
+}
+
+/* ---------- 滚动条 ---------- */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--gray-300);
+  border-radius: var(--radius-full);
+
+  &:hover {
+    background: var(--gray-400);
+  }
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------- 通用工具类 ---------- */
+.portal-container {
+  width: 100%;
+  max-width: var(--portal-max-width);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* ---------- 页面切换过渡 ---------- */
+.page-fade-enter-active {
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+  will-change: opacity, transform;
+}
+
+.page-fade-leave-active {
+  position: absolute;
+  z-index: 0;
+  inset-inline: 0;
+  top: 0;
+  width: 100%;
+  pointer-events: none;
+  transition: opacity 140ms ease-in, transform 140ms ease-in;
+  will-change: opacity, transform;
+}
+
+.page-fade-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+}
+
+.page-fade-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -4px, 0);
+}
+
+/* ---------- 入场动画（配合 IntersectionObserver / 直接使用） ---------- */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes float-y {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-12px);
+  }
+}
+
+/* ---------- 门户首页背景氛围 ---------- */
+@keyframes portal-grid-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(var(--portal-grid-size), var(--portal-grid-size), 0);
+  }
+}
+
+.product-showcase,
+.order-journey,
+.arch,
+.tech {
+  --portal-grid-size: 48px;
+  --portal-grid-opacity: 0.4;
+  --portal-grid-duration: 32s;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+
+  &::before {
+    content: '';
+    position: absolute;
+    z-index: 0;
+    inset: calc(var(--portal-grid-size) * -2);
+    pointer-events: none;
+    opacity: var(--portal-grid-opacity);
+    background-image: linear-gradient(var(--portal-grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--portal-grid-line) 1px, transparent 1px);
+    background-size: var(--portal-grid-size) var(--portal-grid-size);
+    animation: portal-grid-drift var(--portal-grid-duration) linear infinite;
+    will-change: transform;
+  }
+
+  > .portal-container {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+.product-showcase {
+  --portal-grid-size: 56px;
+  --portal-grid-opacity: 0.38;
+  --portal-grid-duration: 34s;
+}
+
+.order-journey {
+  --portal-grid-size: 64px;
+  --portal-grid-opacity: 0.26;
+  --portal-grid-duration: 40s;
+
+  &::before {
+    animation-direction: reverse;
+  }
+}
+
+.arch {
+  --portal-grid-size: 32px;
+  --portal-grid-opacity: 0.82;
+  --portal-grid-duration: 24s;
+}
+
+.tech {
+  --portal-grid-size: 48px;
+  --portal-grid-opacity: 0.4;
+  --portal-grid-duration: 32s;
+}
+
+.reveal {
+  opacity: 0;
+}
+
+.reveal.is-visible {
+  animation: fade-up 0.7s var(--ease-out) forwards;
+}
+
+/* ---------- 键盘焦点 ---------- */
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: 4px;
+}
+
+/* Element 表单控件由外层 wrapper 绘制聚焦边框，
+ * 内部原生 input 再叠加全局焦点环会出现两层框，这里排除 */
+.el-input__inner:focus-visible,
+.el-textarea__inner:focus-visible,
+.el-select__input:focus-visible,
+.el-input__wrapper :focus-visible,
+.el-checkbox__original:focus-visible,
+.el-radio__original:focus-visible {
+  box-shadow: none;
+}
+
+/* ---------- 区块眉题（mono 大写 + 宽字距，全站统一） ---------- */
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  color: var(--brand-600);
+
+  &::before {
+    content: '';
+    width: 20px;
+    height: 2px;
+    background: var(--brand-500);
+    border-radius: var(--radius-full);
+  }
+}
+
+/* ---------- 数字统一等宽 ---------- */
+.num,
+.el-table,
+.el-pagination {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 控制台页面基础 ---------- */
+.console-page {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding-bottom: var(--space-8);
+}
+
+/* ---------- 服务注册表滚动带 ---------- */
+@keyframes ticker-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* ---------- 状态脉冲 ---------- */
+@keyframes pulse-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(0, 180, 42, 0.45);
+  }
+  60% {
+    box-shadow: 0 0 0 6px rgba(0, 180, 42, 0);
+  }
+}
+
+/* ---------- 动效降级 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
+
+  .reveal {
+    opacity: 1;
+  }
+
+  .page-fade-enter-from,
+  .page-fade-leave-to {
+    transform: none;
+  }
+
+  .page-fade-enter-active,
+  .page-fade-leave-active {
+    will-change: auto;
+  }
+
+  .product-showcase::before,
+  .order-journey::before,
+  .arch::before,
+  .tech::before {
+    animation: none !important;
+    transform: none !important;
+    will-change: auto;
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "$defs": {
+    "FinalAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "maxItems": 0,
+          "title": "Citations",
+          "type": "array"
+        },
+        "content": {
+          "maxLength": 16000,
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        },
+        "type": {
+          "const": "final",
+          "default": "final",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "title": "FinalAnswer",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "ToolCall": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Arguments",
+          "type": "object"
+        },
+        "callId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "title": "Callid",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "callId",
+        "name",
+        "arguments"
+      ],
+      "title": "ToolCall",
+      "type": "object"
+    },
+    "ToolCalls": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "items": {
+            "$ref": "#/$defs/ToolCall"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Calls",
+          "type": "array"
+        },
+        "type": {
+          "const": "tool_calls",
+          "default": "tool_calls",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "calls"
+      ],
+      "title": "ToolCalls",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "discriminator": {
+        "mapping": {
+          "final": "#/$defs/FinalAnswer",
+          "tool_calls": "#/$defs/ToolCalls"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FinalAnswer"
+        },
+        {
+          "$ref": "#/$defs/ToolCalls"
+        }
+      ],
+      "title": "Outcome"
+    },
+    "stepId": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "Stepid",
+      "type": "string"
+    },
+    "turnId": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "Turnid",
+      "type": "string"
+    },
+    "version": {
+      "const": "1",
+      "default": "1",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "turnId",
+    "stepId",
+    "outcome"
+  ],
+  "title": "StepResponse",
+  "type": "object"
+}

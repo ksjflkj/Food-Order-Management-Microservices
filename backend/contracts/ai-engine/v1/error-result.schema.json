@@ -1,0 +1,40 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "title": "Code",
+      "type": "integer"
+    },
+    "data": {
+      "default": null,
+      "title": "Data",
+      "type": "null"
+    },
+    "error": {
+      "enum": [
+        "UNAUTHORIZED",
+        "INVALID_REQUEST",
+        "REQUEST_TOO_LARGE",
+        "OVERLOADED",
+        "DEADLINE",
+        "PROVIDER_UNAVAILABLE",
+        "INVALID_OUTPUT",
+        "INTERNAL_ERROR",
+        "CANCELLED"
+      ],
+      "title": "Error",
+      "type": "string"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "message",
+    "error"
+  ],
+  "title": "ErrorResult",
+  "type": "object"
+}

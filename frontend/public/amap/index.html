@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval' https://webapi.amap.com https://jsapi-service.amap.com/mapsplugincdn; style-src 'self' 'unsafe-inline' https://webapi.amap.com; img-src 'self' data: blob: https://*.amap.com https://*.autonavi.com; font-src data: https://*.amap.com; connect-src 'self' https://*.amap.com https://*.autonavi.com; worker-src blob:; base-uri 'none'; form-action 'none'">
+  <title>店铺地图选点</title>
+  <link rel="stylesheet" href="/amap/frame.css">
+  <script defer src="/amap/frame.js"></script>
+</head>
+<body>
+  <div id="search" role="search" hidden>
+    <label class="sr-only" for="keyword">搜索店铺或详细地址</label>
+    <input id="keyword" maxlength="255" placeholder="输入城市、街道或店铺名称" autocomplete="off">
+    <button id="search-button" type="button" disabled>搜索</button>
+  </div>
+  <div id="map" aria-label="高德地图，可点击选点或拖动标记"></div>
+  <p id="status" role="status">正在准备地图…</p>
+  <ul id="results" aria-label="地址搜索结果"></ul>
+</body>
+</html>

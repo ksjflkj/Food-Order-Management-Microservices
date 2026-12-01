@@ -1,0 +1,9 @@
+com.foodorder.common.security.InternalApiAutoConfiguration
+com.foodorder.common.security.InternalFeignAutoConfiguration
+com.foodorder.common.resilience.FeignReadRetryAutoConfiguration
+com.foodorder.common.resilience.FeignHttpClientAutoConfiguration
+com.foodorder.common.resilience.FeignMessageConvertersAutoConfiguration
+com.foodorder.common.resilience.FeignCircuitBreakerAutoConfiguration
+com.foodorder.common.trace.TraceIdWebAutoConfiguration
+com.foodorder.common.trace.TraceIdFeignAutoConfiguration
+com.foodorder.common.web.CommonWebAutoConfiguration

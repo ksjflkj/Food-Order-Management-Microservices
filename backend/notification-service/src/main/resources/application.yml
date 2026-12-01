@@ -1,0 +1,76 @@
+server:
+  port: 9111
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: notification-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_HOST_PORT:13306}/notification_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${MYSQL_USE_SSL:true}}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+
+notification:
+  sse:
+    max-connections-per-owner: ${NOTIFICATION_SSE_MAX_CONNECTIONS_PER_OWNER:10}
+    # 心跳会同时触发所有空闲连接的发送任务，必须不大于 send-threads + executor queue。
+    max-connections-per-instance: ${NOTIFICATION_SSE_MAX_CONNECTIONS_PER_INSTANCE:256}
+    max-pending-events-per-emitter: ${NOTIFICATION_SSE_MAX_PENDING_EVENTS_PER_EMITTER:32}
+    send-threads: ${NOTIFICATION_SSE_SEND_THREADS:4}
+    send-executor-queue-capacity: ${NOTIFICATION_SSE_SEND_EXECUTOR_QUEUE_CAPACITY:256}
+    heartbeat-interval: ${NOTIFICATION_SSE_HEARTBEAT_INTERVAL:30s}
+    timeout: ${NOTIFICATION_SSE_TIMEOUT:30m}
+    # PUBLISH 返回频道订阅者数；生产应设为计划中的最低健康副本数。
+    broadcast-min-subscribers: ${NOTIFICATION_SSE_BROADCAST_MIN_SUBSCRIBERS:1}
+    # 本实例 Redis listener 使用固定线程和有界队列，队列满时 CallerRuns。
+    broadcast-listener-threads: ${NOTIFICATION_SSE_BROADCAST_LISTENER_THREADS:2}
+    broadcast-listener-queue-capacity: ${NOTIFICATION_SSE_BROADCAST_LISTENER_QUEUE_CAPACITY:256}
+    # 默认关闭；启用后 Redis ZSET 租约提供跨实例连接总上限。
+    cluster-quota-enabled: ${NOTIFICATION_SSE_CLUSTER_QUOTA_ENABLED:false}
+    cluster-max-connections: ${NOTIFICATION_SSE_CLUSTER_MAX_CONNECTIONS:0}
+    cluster-lease-duration: ${NOTIFICATION_SSE_CLUSTER_LEASE_DURATION:31m}
+    cluster-key-prefix: ${NOTIFICATION_SSE_CLUSTER_KEY_PREFIX:foodorder:notification:sse:cluster}
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.foodorder.notification.entity
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: ${NOTIFICATION_MANAGEMENT_ENDPOINTS_EXPOSURE:health,info}
+
+foodorder:
+  management:
+    prometheus-token: ${NOTIFICATION_MANAGEMENT_PROMETHEUS_TOKEN:}
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:notification-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    # Callers permitted on this service's internal endpoints; once this map
+    # exists, unknown callers and the legacy shared token are both rejected.
+    inbound-tokens:
+      order-service: ${ORDER_TO_NOTIFICATION_INTERNAL_TOKEN:}
+      ai-chat-service: ${AI_CHAT_TO_NOTIFICATION_INTERNAL_TOKEN:}
+      merchant-service: ${MERCHANT_TO_NOTIFICATION_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}

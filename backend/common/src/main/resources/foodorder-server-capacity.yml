@@ -1,0 +1,28 @@
+# 各服务通过 spring.config.import 引入（与 foodorder-feign-resilience.yml 同机制，见各服务 application.yml）。
+#
+# 为什么要显式写死：Tomcat 默认 200 线程 / 8192 连接，而本仓每个服务的 DB 连接池只有 10。
+# 下游一慢（同步 Feign）或某条 SQL 一慢，200 个线程会全部堵在等待上，后面 8000 多个连接
+# 静默排队——请求在被处理之前就已经占着网关的连接槽，等网关的 acquire-timeout（5s）到点
+# 才被拒。表现是「网关超时、服务日志干净、CPU 空转」，最难归因的一类故障。
+#
+# 收紧后的语义是：**排队要早、要能观测**。线程数按「DB 池 10 + 少量纯计算/纯远程请求」的
+# 有效并发取 64（约 6 倍池大小，够吸收突发又不至于把队列压到几百深），连接数 1024 是显式
+# 上限而不是 8192 的近似无穷。这两个值都不是性能调优，是**故障时的行为边界**。
+#
+# 单服务要覆盖只有两条路，别改这里：
+#   1. 环境变量（下面每个键都留了占位符），最常用；
+#   2. 自己再 import 一个覆盖文件，且必须排在本文件**之后**。
+# 注意别写第三种：直接在服务自己的 application.yml 里写同名键是**无效**的——Spring Boot 的
+# import 文档优先级高于引入它的文档（同级 import 之间则是后者优先），写了不会报错，只是静默
+# 用不上。这也是本文件把 `.env` 保持在 import 列表更后面的原因：`.env` 仍然能盖住这里的值。
+# notification-service 的 256 路 SSE 走异步 servlet（SseEmitter 返回后容器线程即释放，
+# 推送由自己的 send-threads 线程池负责），不占这 64 个线程，但**占连接**——1024 的上限
+# 是按「256 SSE + 余量给普通请求」定的，调低 max-connections 前先看这条。
+server:
+  tomcat:
+    threads:
+      max: ${SERVER_TOMCAT_MAX_THREADS:64}
+      min-spare: ${SERVER_TOMCAT_MIN_SPARE_THREADS:10}
+    # 到达上限后新连接进 accept 队列（accept-count），队列也满才拒连。
+    max-connections: ${SERVER_TOMCAT_MAX_CONNECTIONS:1024}
+    accept-count: ${SERVER_TOMCAT_ACCEPT_COUNT:100}

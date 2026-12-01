@@ -1,0 +1,16 @@
+# 各服务通过 spring.config.import 引入（与 foodorder-feign-resilience.yml 同机制，见各服务 application.yml）。
+# 在日志级别字段后输出 [traceId]：网关 RequestIdGatewayFilter 生成 X-Request-Id，
+# common TraceIdFilter 写入 MDC，Feign 拦截器向下游透传，形成跨服务日志串联。
+# 未经过滤器的日志（如网关响应式线程）输出空 []，属预期。
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"
+
+# Boot 4 默认使用 Jackson 3；现有跨服务 DTO、Redis/MQ 契约仍基于 Jackson 2，
+# 在专门迁移完成前统一指定两类 HTTP 编解码器，避免服务间格式悄然变化。
+spring:
+  http:
+    converters:
+      preferred-json-mapper: jackson2
+    codecs:
+      preferred-json-mapper: jackson2

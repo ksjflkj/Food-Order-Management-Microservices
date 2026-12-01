@@ -1,0 +1,375 @@
+{
+  "$defs": {
+    "Budget": {
+      "additionalProperties": false,
+      "properties": {
+        "maxOutputTokens": {
+          "default": 1024,
+          "maximum": 1024,
+          "minimum": 1,
+          "title": "Maxoutputtokens",
+          "type": "integer"
+        },
+        "remainingTimeMs": {
+          "maximum": 300000,
+          "minimum": 1,
+          "title": "Remainingtimems",
+          "type": "integer"
+        },
+        "remainingToolCalls": {
+          "maximum": 6,
+          "minimum": 0,
+          "title": "Remainingtoolcalls",
+          "type": "integer"
+        },
+        "remainingToolRounds": {
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Remainingtoolrounds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "remainingTimeMs",
+        "remainingToolRounds",
+        "remainingToolCalls"
+      ],
+      "title": "Budget",
+      "type": "object"
+    },
+    "HistoryMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "content"
+      ],
+      "title": "HistoryMessage",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "PageContext": {
+      "additionalProperties": false,
+      "properties": {
+        "merchantId": {
+          "anyOf": [
+            {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Merchantid"
+        },
+        "orderId": {
+          "anyOf": [
+            {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orderid"
+        }
+      },
+      "title": "PageContext",
+      "type": "object"
+    },
+    "TaskContext": {
+      "additionalProperties": false,
+      "properties": {
+        "explicitSelectionRecorded": {
+          "default": false,
+          "title": "Explicitselectionrecorded",
+          "type": "boolean"
+        },
+        "subjectId": {
+          "anyOf": [
+            {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subjectid"
+        },
+        "topic": {
+          "enum": [
+            "none",
+            "orders",
+            "dishes",
+            "merchants"
+          ],
+          "title": "Topic",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "title": "TaskContext",
+      "type": "object"
+    },
+    "ToolCall": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Arguments",
+          "type": "object"
+        },
+        "callId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "title": "Callid",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "callId",
+        "name",
+        "arguments"
+      ],
+      "title": "ToolCall",
+      "type": "object"
+    },
+    "ToolDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "inputSchema": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Inputschema",
+          "type": "object"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "inputSchema"
+      ],
+      "title": "ToolDefinition",
+      "type": "object"
+    },
+    "ToolExchange": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "items": {
+            "$ref": "#/$defs/ToolCall"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Calls",
+          "type": "array"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/ToolResult"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Results",
+          "type": "array"
+        }
+      },
+      "required": [
+        "calls",
+        "results"
+      ],
+      "title": "ToolExchange",
+      "type": "object"
+    },
+    "ToolResult": {
+      "additionalProperties": false,
+      "properties": {
+        "callId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "title": "Callid",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "source": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Source",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "forbidden",
+            "unavailable",
+            "unknown",
+            "not_found",
+            "invalid_arguments"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "callId",
+        "name",
+        "status",
+        "source"
+      ],
+      "title": "ToolResult",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "allowedTools": {
+      "items": {
+        "$ref": "#/$defs/ToolDefinition"
+      },
+      "maxItems": 6,
+      "title": "Allowedtools",
+      "type": "array"
+    },
+    "budget": {
+      "$ref": "#/$defs/Budget"
+    },
+    "content": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Content",
+      "type": "string"
+    },
+    "history": {
+      "items": {
+        "$ref": "#/$defs/HistoryMessage"
+      },
+      "maxItems": 20,
+      "title": "History",
+      "type": "array"
+    },
+    "pageContext": {
+      "$ref": "#/$defs/PageContext"
+    },
+    "promptVersion": {
+      "enum": [
+        "user-v1",
+        "user-proposal-v1"
+      ],
+      "title": "Promptversion",
+      "type": "string"
+    },
+    "role": {
+      "const": "USER",
+      "title": "Role",
+      "type": "string"
+    },
+    "stepId": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "Stepid",
+      "type": "string"
+    },
+    "taskContext": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TaskContext"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "toolExchanges": {
+      "items": {
+        "$ref": "#/$defs/ToolExchange"
+      },
+      "maxItems": 3,
+      "title": "Toolexchanges",
+      "type": "array"
+    },
+    "turnId": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "Turnid",
+      "type": "string"
+    },
+    "version": {
+      "const": "1",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "turnId",
+    "stepId",
+    "promptVersion",
+    "role",
+    "content",
+    "budget"
+  ],
+  "title": "StepRequest",
+  "type": "object"
+}

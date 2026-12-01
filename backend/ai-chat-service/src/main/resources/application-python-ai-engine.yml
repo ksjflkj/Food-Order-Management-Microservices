@@ -1,0 +1,61 @@
+# 只在显式启用 python-ai-engine profile 时加载。关闭需移除 profile 并重启实例。
+ai:
+  engine:
+    pilot:
+      url: ${AI_ENGINE_URL:}
+      user-ids: ${AI_ENGINE_PILOT_USER_IDS:}
+      read-timeout-ms: 22000
+      proposal-stage: ${AI_ENGINE_PROPOSAL_STAGE:NONE}
+      stream-enabled: ${AI_ENGINE_STREAM_ENABLED:false}
+
+foodorder:
+  internal-auth:
+    outbound-tokens:
+      ai-engine-service: ${AI_CHAT_TO_AI_ENGINE_INTERNAL_TOKEN:}
+  feign:
+    bulkhead:
+      overrides:
+        "[pythonAiEngineClient]": 2
+        "[pythonAiEngineStreamClient]": 2
+
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          pythonAiEngineClient:
+            connectTimeout: 2000
+            readTimeout: 22000
+            loggerLevel: none
+          pythonAiEngineStreamClient:
+            connectTimeout: 2000
+            readTimeout: 22000
+            loggerLevel: none
+
+feign:
+  sentinel:
+    rules:
+      "[pythonAiEngineClient]":
+        - grade: 2
+          count: 4
+          timeWindow: 10
+          minRequestAmount: 5
+          statIntervalMs: 10000
+        - grade: 0
+          count: 15000
+          slowRatioThreshold: 0.6
+          timeWindow: 10
+          minRequestAmount: 10
+          statIntervalMs: 10000
+      "[pythonAiEngineStreamClient]":
+        - grade: 2
+          count: 4
+          timeWindow: 10
+          minRequestAmount: 5
+          statIntervalMs: 10000
+        - grade: 0
+          count: 15000
+          slowRatioThreshold: 0.6
+          timeWindow: 10
+          minRequestAmount: 10
+          statIntervalMs: 10000

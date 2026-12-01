@@ -1,0 +1,91 @@
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+.kotlin
+
+# Local secrets
+.env
+.env.*
+!.env.example
+!.env.gateway.example
+
+### IntelliJ IDEA ###
+.idea/
+.idea/modules.xml
+.idea/jarRepositories.xml
+.idea/compiler.xml
+.idea/libraries/
+*.iws
+*.iml
+*.ipr
+
+### Eclipse ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### Mac OS ###
+.DS_Store
+
+# Runtime artifacts
+logs/
+uploads/
+hs_err_pid*.log
+tmp-avatar.png
+# 从 jar 里解出来的第三方框架源码（RocketMQ / Spring AI / OpenFeign），只为读实现细节，
+# 不是本仓代码。之前既未跟踪也未忽略，一次 `git add -A` 就会误入库。
+/org/
+# Local upgrade probes and extracted dependency artifacts
+/.tmp-*
+/.codex-tmp-*
+/.codex-rocketmq-*-src/
+/._spring-*.jar
+/.spring-boot-*.jar
+/.boot4-classes.jar
+/.ci-test-run.log
+/.run-full-test.cmd
+/META-INF/
+/tmp-probe/
+.tmp-dependency-tree*.txt
+.tmp-candidate-tree*.txt
+# 本地 AI/脚本运行日志（含 userId 等运行数据，不入库）；根目录误重定向产物（如 `> 0`）
+.codex-*.log
+/0
+__pycache__/
+
+# 独立 Python AI 实验服务（不提交环境、密钥、模型和评测运行输出）。
+ai-engine-service/.venv/
+ai-engine-service/.pytest_cache/
+ai-engine-service/.ruff_cache/
+ai-engine-service/evals/output/
+ai-engine-service/models/
+ai-engine-service/indexes/
+
+# Local git worktrees
+.worktrees/
+
+# 本地验收虚拟环境、凭据归档和提交整理缓存，不作为业务源码发布。
+/.review-tmp/
+# 临时解包的 Spring AI 第三方源码，仅用于本地阅读实现。
+/._src_spring-ai-*/
+# 早期逐边令牌提交的本地暂存工具，依赖当时 HEAD，不用于当前发布。
+/scripts/check-staged-blobs.py
+/scripts/stage-pairwise-hunks.py

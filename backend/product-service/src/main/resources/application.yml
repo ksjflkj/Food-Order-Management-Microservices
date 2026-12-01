@@ -1,0 +1,70 @@
+server:
+  port: 9103
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:classpath:foodorder-feign-resilience.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: product-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_HOST_PORT:13306}/product_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${MYSQL_USE_SSL:true}}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.foodorder.product.entity
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+foodorder:
+  # 旧菜单接口没有分页参数，固定只返回最新一批上架菜品，避免冷缓存无界读。
+  user-dish-browse:
+    public-limit: ${USER_DISH_PUBLIC_LIST_LIMIT:100}
+  # 用户侧菜单/详情读缓存（全站最高频读路径）。仅读缓存、可整体关闭；
+  # 商家写操作提交后主动失效，订单扣减的库存展示 staleness 由 TTL 兜底。
+  dish-cache:
+    enabled: ${DISH_CACHE_ENABLED:true}
+    menu-ttl: ${DISH_MENU_CACHE_TTL:30s}
+    detail-ttl: ${DISH_DETAIL_CACHE_TTL:60s}
+    missing-ttl: ${DISH_MISSING_CACHE_TTL:60s}
+    ttl-jitter: ${DISH_CACHE_TTL_JITTER:10s}
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:product-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    # Pairwise credentials for every Feign target; an unmapped target fails
+    # closed on first call instead of falling back to the shared token.
+    outbound-tokens:
+      merchant-service: ${PRODUCT_TO_MERCHANT_INTERNAL_TOKEN:}
+    # Callers permitted on this service's internal endpoints; once this map
+    # exists, unknown callers and the legacy shared token are both rejected.
+    inbound-tokens:
+      order-service: ${ORDER_TO_PRODUCT_INTERNAL_TOKEN:}
+      ai-chat-service: ${AI_CHAT_TO_PRODUCT_INTERNAL_TOKEN:}
+      merchant-service: ${MERCHANT_TO_PRODUCT_INTERNAL_TOKEN:}
+      seckill-service: ${SECKILL_TO_PRODUCT_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}

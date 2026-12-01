@@ -1,0 +1,84 @@
+/* Explicit opt-in for console pages and dialogs reviewed during UI polish. */
+:is(.merchant-polish, .merchant-polish-dialog, .admin-polish, .admin-polish-dialog, .aux-polish, .aux-polish-dialog) {
+  min-width: 0;
+  --el-text-color-placeholder: var(--text-secondary);
+
+  .el-button { min-height: 44px; }
+  .control-btn { min-width: 44px; min-height: 44px; }
+  .header-subtitle { color: var(--text-secondary); }
+  .app-drawer-header .header-subtitle { color: var(--text-secondary); }
+  .el-button.is-link { min-width: 44px; }
+  .el-button--primary:not(.is-disabled):not(.is-plain):not(.is-link):not(.is-text),
+  .el-button--warning:not(.is-disabled):not(.is-plain):not(.is-link):not(.is-text) {
+    background: var(--action-primary-bg); border-color: var(--action-primary-bg); color: var(--action-primary-text);
+  }
+  .el-button--success:not(.is-disabled):not(.is-plain):not(.is-link):not(.is-text) {
+    background: var(--text-success); border-color: var(--text-success); color: var(--action-primary-text);
+  }
+  .el-button--danger:not(.is-disabled):not(.is-plain):not(.is-link):not(.is-text) {
+    background: var(--text-danger); border-color: var(--text-danger); color: var(--action-primary-text);
+  }
+  .el-button--primary:is(.is-plain,.is-link,.is-text):not(.is-disabled),
+  .el-button--warning:is(.is-plain,.is-link,.is-text):not(.is-disabled) { color: var(--text-brand); }
+  .el-button--success:is(.is-plain,.is-link,.is-text):not(.is-disabled) { color: var(--text-success); }
+  .el-button--danger:is(.is-plain,.is-link,.is-text):not(.is-disabled) { color: var(--text-danger); }
+  .el-input__wrapper, .el-select__wrapper { min-height: 44px; }
+  .el-input__inner::placeholder { color: var(--text-secondary); }
+  .el-tag { --el-tag-text-color: var(--text-primary); }
+  .el-tabs__item { min-height: 44px; }
+  .el-tabs__item.is-active, .el-tabs__item:hover { color: var(--text-brand); }
+  .el-empty__description p, .el-table__empty-text { color: var(--text-secondary); }
+  .el-table { width: 100%; font-size: 14px; --el-table-text-color: var(--text-primary); --el-table-header-text-color: var(--text-secondary); }
+  .el-table .cell { overflow-wrap: anywhere; color: var(--text-primary); }
+  .el-pagination button, .el-pager li { min-width: 44px; height: 44px; }
+  .el-pagination { max-width: 100%; }
+  .el-input-number { min-width: 144px; height: 46px; }
+  .el-input-number .el-input__wrapper { min-height: 46px; padding: 0 44px; }
+  .el-input-number .el-input__inner { height: 44px; }
+  .el-input-number__increase, .el-input-number__decrease { width: 44px; height: 44px; top: 1px; }
+  .el-input-number.is-controls-right .el-input-number__increase,
+  .el-input-number.is-controls-right .el-input-number__decrease { height: 44px; width: 44px; top: 1px; }
+  .el-input-number.is-controls-right .el-input-number__decrease { left: 1px; right: auto; bottom: auto; border: 0; border-right: 1px solid var(--border-default); }
+  .el-input-number.is-controls-right .el-input-number__increase { right: 1px; border-bottom: 0; }
+  .el-step__title.is-success, .el-step__head.is-success { color: var(--text-success); border-color: var(--text-success); }
+  .el-step__title.is-process, .el-step__head.is-process { color: var(--text-brand); border-color: var(--text-brand); }
+  .el-step__description { color: var(--text-secondary); }
+  .console-page-header__copy, .console-page-header__main { min-width: 0; overflow-wrap: anywhere; }
+  .console-page-header__actions { flex-wrap: wrap; }
+  .table-scroll-hint { display: none; margin: 12px 0; color: var(--text-secondary); font-size: 13px; }
+  .el-switch { height: 44px; --el-switch-on-color: var(--text-success) !important; --el-switch-off-color: var(--text-secondary) !important; }
+  .el-switch .el-switch__core .el-switch__inner span { color: var(--action-primary-text); }
+  .el-input__count, .el-input__count-inner { color: var(--text-secondary); }
+  .chart-data { margin-top: 16px; }
+  .chart-data summary { min-height: 44px; cursor: pointer; color: var(--text-brand); display: flex; align-items: center; }
+  .chart-data table { border-collapse: collapse; width: 100%; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .chart-data td, .chart-data th { padding: 8px; border-bottom: 1px solid var(--border-default); text-align: left; }
+}
+
+.el-drawer:is(.merchant-polish-dialog,.admin-polish-dialog,.aux-polish-dialog) { max-width: 100%; background: var(--surface); color: var(--text-primary); }
+.el-message-box.admin-polish-dialog { max-width: calc(100% - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; background: var(--surface); color: var(--text-primary); }
+.admin-polish-dialog .el-message-box__message, .admin-polish-dialog .el-message-box__title { color: var(--text-primary); }
+.admin-polish-dialog .el-message-box__headerbtn { width: 44px; height: 44px; top: 0; right: 0; }
+
+@media (max-width: 1024px) {
+  :is(.merchant-polish,.admin-polish,.aux-polish) .console-page-header { flex-wrap: wrap; }
+  :is(.merchant-polish,.admin-polish,.aux-polish) .console-page-header__aside { flex-wrap: wrap; }
+}
+
+@media (max-width: 768px) {
+  :is(.merchant-polish,.merchant-polish-dialog,.admin-polish,.admin-polish-dialog,.aux-polish,.aux-polish-dialog) {
+    .table-scroll-hint { display: block; }
+    .el-card__body { padding: 16px; }
+    .el-button + .el-button { margin-left: 0; }
+    .el-table .el-table__cell.el-table-fixed-column--right { position: static !important; }
+    .el-table .el-table-fixed-column--right::before { display: none; }
+    .el-form--inline .el-form-item { margin-right: 0; width: 100%; }
+    .el-form--inline .el-form-item__content { min-width: 0; }
+    .el-form-item { display: block; }
+    .el-form-item__label { display: flex; width: auto !important; justify-content: flex-start; height: auto; padding: 0; }
+    .el-form-item__content { margin-left: 0 !important; min-width: 0; }
+    .el-form--inline .el-input, .el-form--inline .el-select, .el-form--inline .el-date-editor { width: 100%; }
+    .el-pagination { justify-content: flex-start; overflow-x: auto; padding-bottom: 8px; }
+    .el-tabs__nav-wrap { max-width: 100%; }
+  }
+}

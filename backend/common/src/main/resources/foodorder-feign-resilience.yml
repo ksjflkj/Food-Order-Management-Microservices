@@ -1,0 +1,247 @@
+spring:
+  cloud:
+    loadbalancer:
+      retry:
+        enabled: false
+    openfeign:
+      circuitbreaker:
+        enabled: true
+      httpclient:
+        hc5:
+          enabled: true
+          # Bound pool contention; do not inherit HC5's three-minute lease wait.
+          connection-request-timeout: 200
+          connection-request-timeout-unit: MILLISECONDS
+      client:
+        config:
+          default:
+            connectTimeout: ${FEIGN_CONNECT_TIMEOUT_MS:2000}
+            readTimeout: ${FEIGN_READ_TIMEOUT_MS:3000}
+
+foodorder:
+  feign:
+    read-retry:
+      enabled: ${FEIGN_READ_RETRY_ENABLED:true}
+      min-backoff: ${FEIGN_READ_RETRY_MIN_BACKOFF:50ms}
+      max-backoff: ${FEIGN_READ_RETRY_MAX_BACKOFF:200ms}
+    # 每个下游熔断资源的并发隔离舱。熔断只在攒够失败样本后才开，在那之前同步 Feign 会让
+    # 一个慢下游把容器线程逐个占满，连本服务与它无关的接口一起不可用。额度取容器线程上限
+    # （foodorder-server-capacity.yml 的 64）的一半，规则装在熔断已有的 Sentinel 资源上，
+    # 不引入新线程池；被拒直接走 fallback 且不计入熔断统计。
+    bulkhead:
+      enabled: ${FEIGN_BULKHEAD_ENABLED:true}
+      max-concurrent-calls: ${FEIGN_BULKHEAD_MAX_CONCURRENT_CALLS:32}
+      # 下面这些覆盖不是性能调优，是为了**保住「单个下游最多占走一半线程」这条不变式**。
+      # 隔离舱按熔断资源发额度，而下面 feign.sentinel.rules 里每拆出一个方法级键就多一个资源，
+      # 于是同一个下游的额度会翻倍：product-service 拆出 listDishes 后，读 32 + 写 32 = 64，
+      # 正好是整个容器的线程数，那条不变式就没了——而且不会有任何报错。
+      #
+      # 分配规则一句话：**拆出来的读各 8，客户端资源（写）拿 32 减去这些读的总和**，
+      # 于是「同一个下游的所有资源额度之和 = 32」与拆不拆无关。
+      # 读拿小头是刻意的：写侧带着补偿动作（回补库存/退券/回查对账），必须在读被打满时还有额度；
+      # 而读真慢时把下单并发一起压住恰好是想要的——定不出价的单子本就不该收。
+      # 8 个并发在正常 ~10ms 时延下够 ~800 QPS，只有下游真慢时才咬人。
+      # 注意这些是固定值，不随 FEIGN_BULKHEAD_MAX_CONCURRENT_CALLS 缩放：调大全局额度只会
+      # 放开没拆过的客户端，拆过的下游仍按 32 分账（FeignBulkheadOverrideContractTest 钉住）。
+      #
+      # 这份 yml 被所有服务 import，而资源名只在**单个 JVM 内**唯一：product-service 同时是
+      # order-service 和 merchant-service 的下游，order-service 同时是 payment/merchant/review
+      # 三家的下游。所以客户端级覆盖会落到没拆过键的那些 JVM 上，把它们的额度从 32 收到 24
+      # （merchant-service 的 ProductInternalClient 只有 dishCount，review/merchant 对 order-service
+      # 也没有 paymentSnapshot，方法级键在那些 JVM 里永远解析不到，只是多一个 map 条目）。
+      # 这是刻意接受的：收紧方向不会放大故障面，而按 JVM 精确分账要把预算拆进各服务自己的
+      # application.yml——同名键在被 import 的文档里优先级更高，将来谁再往这里加一条同名覆盖，
+      # 各服务本地那份就会静默失效，那种失效比现在少 8 个并发难查得多。
+      overrides:
+        # order-service -> product-service：listDishes 是全仓最热的读（购物车预览 + 每次下单），
+        # 与它同资源的写是扣减/回补库存。读打满时回补必须还能跑，否则取消订单的库存漏补。
+        "[product-service]": 24
+        "[product-service#listDishes(List)]": 8
+        # order-service -> marketing-service：两个读都在预览/下单路径上，写侧含退券与积分补偿。
+        "[marketing-service]": 16
+        "[marketing-service#calculateActivityDiscount(BigDecimal,Long)]": 8
+        "[marketing-service#previewCoupon(Long,Long,BigDecimal,Long)]": 8
+        # seckill-service -> product-service（contextId 独立资源）：秒杀是全仓最高 QPS 的读。
+        "[seckillProductInternalClient]": 24
+        "[seckillProductInternalClient#listDishes(List)]": 8
+        # seckill-service -> order-service：getBySeckillNo 是物化失败后的对账回查，
+        # 额度小无妨——它只在定时任务里逐条跑，但必须与 materialize 分账。
+        "[seckillOrderInternalClient]": 24
+        "[seckillOrderInternalClient#getBySeckillNo(String)]": 8
+        # payment-service -> wallet-service / order-service：两条已有的对账读，
+        # 之前只拆了熔断没拆额度，同样会让这两个下游各占到 64。
+        "[wallet-service]": 24
+        "[wallet-service#findTransaction(String)]": 8
+        "[order-service]": 24
+        "[order-service#paymentSnapshot(Long,Long)]": 8
+
+# Sentinel opens when the exception count is strictly greater than count, so a
+# threshold of four opens after the fifth failure within ten seconds. GET/HEAD
+# transport failures and responses explicitly carrying Retry-After get at most
+# one bounded jittered retry. Commands still rely on durable business tasks.
+feign:
+  sentinel:
+    default-rule: default
+    enable-refresh-rules: false
+    rules:
+      # 走 default 的资源（本仓约 40 个 Feign 客户端）在 Spring Cloud Alibaba 里拿到的是
+      # 同一批 DegradeRule 实例（configureDefault 把 List 在 lambda 外捕获），而
+      # SentinelCircuitBreaker 构造时会 setResource(自己) 再全局 loadRules，于是后一个客户端
+      # 会把前一个的规则连同已累积的熔断统计一起搬走。FoodOrderSentinelCircuitBreakerFactory
+      # 在 configureDefault 处按资源复制规则兜住了这点，所以这里不需要给每个客户端复制一份键。
+      default:
+        - grade: 2
+          count: 4
+          timeWindow: 10
+          minRequestAmount: 5
+          statIntervalMs: 10000
+        # Open before slow calls consume the full Feign read timeout. Sentinel
+        # evaluates the ratio only after the minimum sample count is reached.
+        - grade: 0
+          count: ${FEIGN_SLOW_CALL_THRESHOLD_MS:2000}
+          slowRatioThreshold: ${FEIGN_SLOW_CALL_RATIO:0.6}
+          timeWindow: ${FEIGN_SLOW_CALL_TIME_WINDOW_SECONDS:10}
+          minRequestAmount: ${FEIGN_SLOW_CALL_MIN_REQUESTS:10}
+          statIntervalMs: ${FEIGN_SLOW_CALL_STAT_INTERVAL_MS:10000}
+      # 下面这些键**不只是给某个方法换一套阈值，它决定了熔断资源本身的粒度**。
+      # FeignClientCircuitNameResolver#resolveCircuitBreakerName 的实现是：
+      #
+      #     String key = feignClientName + configKey.substring(configKey.indexOf('#'));
+      #     return configurations.containsKey(key) ? key : feignClientName;
+      #
+      # 也就是说，**只有在这里显式配了键的方法才拥有自己的资源，其余方法一律共用
+      # 客户端名这一个资源**——共用的是同一个熔断统计窗口，也是同一个并发隔离舱额度。
+      # 所以一个客户端接口里只要混了读和写，读的失败/慢调用就会把写一起熔断：这不是
+      # 阈值配得松，是两者根本没有各自的计数器。
+      #
+      # 键里的 clientName 不是 @FeignClient(name)，而是 Spring Cloud OpenFeign 的
+      # FeignCircuitBreakerTargeter 取的名字：**声明了 contextId 就用 contextId**，
+      # 只有没声明时才退回 name。键前缀写错不会报错，只是这条规则永远不生效，方法悄悄
+      # 退回客户端级资源（静默失效）。FeignResilienceRuleKeyContractTest 会扫全仓
+      # @FeignClient 校验每个键都能对上真实方法，FeignCircuitResourceGranularityTest
+      # 则直接用库的 resolver 把上面那段 containsKey 语义钉住。
+      #
+      # 同一个 name 但 contextId 不同的多个客户端（如 merchant-service 的 7 个）本身
+      # 就落在各自独立的资源上，天然隔离，不需要也不能用 name 前缀的键去拆。
+      #
+      # 拆哪些方法，按两类判据（其余客户端一律不拆，多一个资源就多一个要维护的额度）：
+      #
+      # 一、**对账回查读**：这类读存在的意义就是回答「刚才那个写到底落没落」，一旦与它要
+      #    对账的写同资源，写连续失败打开熔断的那一刻，回查也被短路——恰好在最需要它的时候
+      #    瞎掉，而调用方拿到的是 503 异常，与「查到了、确实不存在」无法区分。
+      #    这是正确性问题，不是容量问题。
+      # 二、**量级悬殊读**：高频只读与关键写同资源时，读既能独自把熔断统计打满，也能把
+      #    隔离舱额度吃光，于是写在下游明明健康的情况下被拒。
+      #
+      # 阈值一律与 default 相同：拆键的目的是让这个方法有**自己的计数器**，不是给它松绑。
+      #
+      # 一类：对账回查读
+      "[wallet-service#findTransaction(String)]":
+        - grade: 2
+          count: 4
+          timeWindow: 10
+          minRequestAmount: 5
+          statIntervalMs: 10000
+        - grade: 0
+          count: ${FEIGN_SLOW_CALL_THRESHOLD_MS:2000}
+          slowRatioThreshold: ${FEIGN_SLOW_CALL_RATIO:0.6}
+          timeWindow: ${FEIGN_SLOW_CALL_TIME_WINDOW_SECONDS:10}
+          minRequestAmount: ${FEIGN_SLOW_CALL_MIN_REQUESTS:10}
+          statIntervalMs: ${FEIGN_SLOW_CALL_STAT_INTERVAL_MS:10000}
+      "[order-service#paymentSnapshot(Long,Long)]":
+        - grade: 2
+          count: 4
+          timeWindow: 10
+          minRequestAmount: 5
+          statIntervalMs: 10000
+        - grade: 0
+          count: ${FEIGN_SLOW_CALL_THRESHOLD_MS:2000}
+          slowRatioThreshold: ${FEIGN_SLOW_CALL_RATIO:0.6}
+          timeWindow: ${FEIGN_SLOW_CALL_TIME_WINDOW_SECONDS:10}
+          minRequestAmount: ${FEIGN_SLOW_CALL_MIN_REQUESTS:10}
+          statIntervalMs: ${FEIGN_SLOW_CALL_STAT_INTERVAL_MS:10000}
+      # 秒杀物化的对账回查。SeckillOrderMaterializationProcessor#lookup 就在
+      # materialize 抛错后的恢复分支里调它，判定「标准订单到底建没建」；两者同资源时
+      # materialize 连续失败会打开熔断，lookup 随即被短路成 503，被 catch RuntimeException
+      # 归成 Lookup(null, false)，于是既不能 markDeterministicFailure 也不能确认已建单，
+      # 秒杀单只能一直重试到次数耗尽。上面两条键治的是同一个病，这条边漏了。
+      "[seckillOrderInternalClient#getBySeckillNo(String)]":
+        - grade: 2
+          count: 4
+          timeWindow: 10
+          minRequestAmount: 5
+          statIntervalMs: 10000
+        - grade: 0
+          count: ${FEIGN_SLOW_CALL_THRESHOLD_MS:2000}
+          slowRatioThreshold: ${FEIGN_SLOW_CALL_RATIO:0.6}
+          timeWindow: ${FEIGN_SLOW_CALL_TIME_WINDOW_SECONDS:10}
+          minRequestAmount: ${FEIGN_SLOW_CALL_MIN_REQUESTS:10}
+          statIntervalMs: ${FEIGN_SLOW_CALL_STAT_INTERVAL_MS:10000}
+      # 二类：量级悬殊读
+      #
+      # order-service -> product-service：listDishes 走购物车预览和每次下单，与扣减/回补
+      # 库存同资源。浏览流量把熔断打开后，取消订单的 restoreStock 一起被拒——
+      # OrderCreationCoordinator#compensateCreatedOrder 里它抛出即中断补偿，订单留在
+      # PENDING_PAYMENT 且库存未回补，只能等超时关单那轮 outbox 重试补齐。
+      "[product-service#listDishes(List)]":
+        - grade: 2
+          count: 4
+          timeWindow: 10
+          minRequestAmount: 5
+          statIntervalMs: 10000
+        - grade: 0
+          count: ${FEIGN_SLOW_CALL_THRESHOLD_MS:2000}
+          slowRatioThreshold: ${FEIGN_SLOW_CALL_RATIO:0.6}
+          timeWindow: ${FEIGN_SLOW_CALL_TIME_WINDOW_SECONDS:10}
+          minRequestAmount: ${FEIGN_SLOW_CALL_MIN_REQUESTS:10}
+          statIntervalMs: ${FEIGN_SLOW_CALL_STAT_INTERVAL_MS:10000}
+      # seckill-service -> product-service：秒杀是全仓最高 QPS 的读，同资源的写是
+      # 预占/消费/释放/回滚库存这一整套秒杀命令。
+      "[seckillProductInternalClient#listDishes(List)]":
+        - grade: 2
+          count: 4
+          timeWindow: 10
+          minRequestAmount: 5
+          statIntervalMs: 10000
+        - grade: 0
+          count: ${FEIGN_SLOW_CALL_THRESHOLD_MS:2000}
+          slowRatioThreshold: ${FEIGN_SLOW_CALL_RATIO:0.6}
+          timeWindow: ${FEIGN_SLOW_CALL_TIME_WINDOW_SECONDS:10}
+          minRequestAmount: ${FEIGN_SLOW_CALL_MIN_REQUESTS:10}
+          statIntervalMs: ${FEIGN_SLOW_CALL_STAT_INTERVAL_MS:10000}
+      # order-service -> marketing-service：这两个读在下单/预览路径上，与它们同资源的写是
+      # useCoupon、restoreCoupon 和两条积分命令——退券同样是补偿动作，读打满时必须还能跑，
+      # 否则用户的券被永久锁在一张已作废的订单上。
+      "[marketing-service#calculateActivityDiscount(BigDecimal,Long)]":
+        - grade: 2
+          count: 4
+          timeWindow: 10
+          minRequestAmount: 5
+          statIntervalMs: 10000
+        - grade: 0
+          count: ${FEIGN_SLOW_CALL_THRESHOLD_MS:2000}
+          slowRatioThreshold: ${FEIGN_SLOW_CALL_RATIO:0.6}
+          timeWindow: ${FEIGN_SLOW_CALL_TIME_WINDOW_SECONDS:10}
+          minRequestAmount: ${FEIGN_SLOW_CALL_MIN_REQUESTS:10}
+          statIntervalMs: ${FEIGN_SLOW_CALL_STAT_INTERVAL_MS:10000}
+      "[marketing-service#previewCoupon(Long,Long,BigDecimal,Long)]":
+        - grade: 2
+          count: 4
+          timeWindow: 10
+          minRequestAmount: 5
+          statIntervalMs: 10000
+        - grade: 0
+          count: ${FEIGN_SLOW_CALL_THRESHOLD_MS:2000}
+          slowRatioThreshold: ${FEIGN_SLOW_CALL_RATIO:0.6}
+          timeWindow: ${FEIGN_SLOW_CALL_TIME_WINDOW_SECONDS:10}
+          minRequestAmount: ${FEIGN_SLOW_CALL_MIN_REQUESTS:10}
+          statIntervalMs: ${FEIGN_SLOW_CALL_STAT_INTERVAL_MS:10000}
+      # ——以下为刻意不拆的边，改动前先读一遍——
+      # * payment-service -> wallet-service 的 pay/refund：两者都是写，同一危险级别，
+      #   refund 是 pay 的补偿但也只有在 pay 真出问题时才用得上，共享熔断可接受。
+      # * review-service -> merchant-service 的 updateRating：评分陈旧且下一条评价即自愈。
+      # * merchant-service -> auth-user-service 的 count/promoteToMerchant：count 是后台
+      #   看板读，量不足以独自打满熔断（minRequestAmount=5/10s）。
+      # * ai-chat-service -> assistantOrderActionClient：4 个 preview 与 createOrder /
+      #   submitRefund 同资源，preview 风暴确实会拒掉真实提交。但降级止步于助手这一个入口
+      #   （App 正常下单走网关直连 order-service），暂不拆；真要拆是 4 个键，值得单独一轮。

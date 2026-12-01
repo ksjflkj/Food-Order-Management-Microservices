@@ -1,0 +1,2 @@
+# 固定文本换行，避免 Windows 与 WSL 检出产生整文件差异。
+* text=auto eol=lf

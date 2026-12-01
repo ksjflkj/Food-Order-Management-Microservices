@@ -1,0 +1,144 @@
+server:
+  port: 9104
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:classpath:foodorder-feign-resilience.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: order-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_HOST_PORT:13306}/order_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${MYSQL_USE_SSL:true}}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.foodorder.order.entity
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+foodorder:
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:order-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    # Pairwise credentials for every Feign target; an unmapped target fails
+    # closed on first call instead of falling back to the shared token.
+    outbound-tokens:
+      payment-service: ${ORDER_TO_PAYMENT_INTERNAL_TOKEN:}
+      auth-user-service: ${ORDER_TO_AUTH_USER_INTERNAL_TOKEN:}
+      seckill-service: ${ORDER_TO_SECKILL_INTERNAL_TOKEN:}
+      product-service: ${ORDER_TO_PRODUCT_INTERNAL_TOKEN:}
+      notification-service: ${ORDER_TO_NOTIFICATION_INTERNAL_TOKEN:}
+      merchant-service: ${ORDER_TO_MERCHANT_INTERNAL_TOKEN:}
+      marketing-service: ${ORDER_TO_MARKETING_INTERNAL_TOKEN:}
+    # Callers permitted on this service's internal endpoints; once this map
+    # exists, unknown callers and the legacy shared token are both rejected.
+    inbound-tokens:
+      file-service: ${FILE_TO_ORDER_INTERNAL_TOKEN:}
+      payment-service: ${PAYMENT_TO_ORDER_INTERNAL_TOKEN:}
+      merchant-service: ${MERCHANT_TO_ORDER_INTERNAL_TOKEN:}
+      seckill-service: ${SECKILL_TO_ORDER_INTERNAL_TOKEN:}
+      review-service: ${REVIEW_TO_ORDER_INTERNAL_TOKEN:}
+      ai-chat-service: ${AI_CHAT_TO_ORDER_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}
+  order:
+    after-sale:
+      handling:
+        enrollment-enabled: ${AFTER_SALE_HANDLING_ENROLLMENT_ENABLED:false}
+        historical-adoption-enabled: ${AFTER_SALE_HANDLING_ADOPTION_ENABLED:false}
+        auto-escalation-enabled: ${AFTER_SALE_HANDLING_ESCALATION_ENABLED:false}
+        workbench-enabled: ${AFTER_SALE_WORKBENCH_ENABLED:false}
+        # 2026-10-07 已确认经营方案；缺省时使用本版参数，开关仍默认关闭。
+        rule-version: ${AFTER_SALE_HANDLING_RULE_VERSION:AS-20261007-V1}
+        merchant-reminder: ${AFTER_SALE_MERCHANT_REMINDER:10m}
+        merchant-reply: ${AFTER_SALE_MERCHANT_REPLY:2h}
+        arbitration: ${AFTER_SALE_ARBITRATION:48h}
+        platform-reminder: ${AFTER_SALE_PLATFORM_REMINDER:30m}
+        support-url: ${AFTER_SALE_SUPPORT_URL:}
+      evidence-upload-enabled: ${AFTER_SALE_EVIDENCE_UPLOAD_ENABLED:false}
+      enabled: ${AFTER_SALE_V2_ENABLED:false}
+      apply-enabled: ${AFTER_SALE_V2_APPLY_ENABLED:false}
+      merchant-ids: ${AFTER_SALE_V2_MERCHANT_IDS:}
+      completed-window: ${AFTER_SALE_V2_COMPLETED_WINDOW:24h}
+    fulfillment:
+      resolution:
+        operations-enabled: ${ORDER_FULFILLMENT_RESOLUTION_OPERATIONS_ENABLED:false}
+        scan-enabled: ${ORDER_FULFILLMENT_RESOLUTION_SCAN_ENABLED:false}
+      pickup-case:
+        enrollment-enabled: ${ORDER_PICKUP_CASE_ENROLLMENT_ENABLED:false}
+        scan-enabled: ${ORDER_PICKUP_CASE_SCAN_ENABLED:false}
+        rule-version: ${ORDER_PICKUP_CASE_RULE_VERSION:}
+        retention: ${ORDER_PICKUP_CASE_RETENTION:}
+        reminder-interval: ${ORDER_PICKUP_CASE_REMINDER_INTERVAL:}
+        max-reminders: ${ORDER_PICKUP_CASE_MAX_REMINDERS:0}
+        max-contacts: ${ORDER_PICKUP_CASE_MAX_CONTACTS:0}
+        max-retention: ${ORDER_PICKUP_CASE_MAX_RETENTION:}
+        proposal-ttl: ${ORDER_PICKUP_CASE_PROPOSAL_TTL:}
+      exceptions:
+        enrollment-enabled: ${ORDER_FULFILLMENT_EXCEPTION_ENROLLMENT_ENABLED:false}
+        scan-enabled: ${ORDER_FULFILLMENT_EXCEPTION_SCAN_ENABLED:false}
+        dispatch-enabled: ${ORDER_FULFILLMENT_EXCEPTION_DISPATCH_ENABLED:false}
+        workbench-enabled: ${ORDER_FULFILLMENT_EXCEPTION_WORKBENCH_ENABLED:false}
+        rule-version: ${ORDER_FULFILLMENT_EXCEPTION_RULE_VERSION:}
+        reminder-interval: ${ORDER_FULFILLMENT_EXCEPTION_REMINDER_INTERVAL:}
+        merchant-followup: ${ORDER_FULFILLMENT_EXCEPTION_MERCHANT_FOLLOWUP:}
+        max-reminders: ${ORDER_FULFILLMENT_EXCEPTION_MAX_REMINDERS:0}
+        platform-owner-id: ${ORDER_FULFILLMENT_EXCEPTION_PLATFORM_OWNER_ID:}
+      promise:
+        # 第三批尚在实施，经营规则及后续验收通过前保持关闭。上限没有批准默认值。
+        enrollment-enabled: ${ORDER_FULFILLMENT_PROMISE_ENROLLMENT_ENABLED:false}
+        merchant-ids: ${ORDER_FULFILLMENT_PROMISE_MERCHANT_IDS:}
+        rule-version: ${ORDER_FULFILLMENT_PROMISE_RULE_VERSION:}
+        max-ready-wait: ${ORDER_FULFILLMENT_PROMISE_MAX_READY_WAIT:}
+        max-delivery-wait: ${ORDER_FULFILLMENT_PROMISE_MAX_DELIVERY_WAIT:}
+      enabled: ${ORDER_FULFILLMENT_ENABLED:false}
+      merchant-ids: ${ORDER_FULFILLMENT_MERCHANT_IDS:}
+      pickup-enabled: ${ORDER_PICKUP_ENABLED:false}
+      pickup-active-version: ${ORDER_PICKUP_ACTIVE_VERSION:}
+      pickup-active-key: ${ORDER_PICKUP_ACTIVE_KEY:}
+      pickup-previous-keys: ${ORDER_PICKUP_PREVIOUS_KEYS:}
+      pickup-code-ttl: ${ORDER_PICKUP_CODE_TTL:24h}
+      pickup-wait-timeout: ${ORDER_PICKUP_WAIT_TIMEOUT:2h}
+      pickup-max-attempts: ${ORDER_PICKUP_MAX_ATTEMPTS:5}
+      pickup-lock-duration: ${ORDER_PICKUP_LOCK_DURATION:15m}
+      auto-confirm-enabled: ${ORDER_DELIVERED_AUTO_CONFIRM:false}
+      delivered-confirm-timeout: ${ORDER_DELIVERED_CONFIRM_TIMEOUT:24h}
+      batch-size: ${ORDER_FULFILLMENT_BATCH_SIZE:100}
+    pricing:
+      # 仅提供报价预览；A-04 费用冻结和补偿闭环完成前不能开放新计价下单。
+      quote-preview-enabled: ${ORDER_QUOTE_PREVIEW_ENABLED:false}
+      preview-merchant-ids: ${ORDER_QUOTE_PREVIEW_MERCHANT_IDS:}
+      quote-ttl: ${ORDER_QUOTE_TTL:5m}
+      pricing-v2-create: ${ORDER_PRICING_V2_CREATE:false}
+      assistant-v2-create: ${ORDER_ASSISTANT_PRICING_V2_CREATE:false}
+      create-merchant-ids: ${ORDER_PRICING_V2_CREATE_MERCHANT_IDS:}
+    scheduling:
+      enabled: ${ORDER_SCHEDULING_ENABLED:true}
+    event-dispatch:
+      batch-deadline: ${ORDER_EVENT_DISPATCH_BATCH_DEADLINE:60s}
+    normal-payment-timeout: ${ORDER_PAYMENT_TIMEOUT:15m}
+    seckill-payment-timeout: ${SECKILL_PAYMENT_TIMEOUT:5m}
+    seckill-payment-grace-after-activity: ${SECKILL_PAYMENT_GRACE_AFTER_ACTIVITY:2m}
+    ready-auto-complete-timeout: ${ORDER_READY_AUTO_COMPLETE_TIMEOUT:24h}
+    after-sales-window: ${ORDER_AFTER_SALES_WINDOW:24h}
+    operating:
+      create-enabled: ${ORDER_OPERATING_CREATE_ENABLED:false}
+    timeout-batch-size: ${ORDER_TIMEOUT_BATCH_SIZE:100}

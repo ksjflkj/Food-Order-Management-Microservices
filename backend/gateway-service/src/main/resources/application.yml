@@ -1,0 +1,518 @@
+server:
+  port: 9000
+
+spring:
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+      - optional:file:.env.gateway[.properties]
+      - optional:file:../.env.gateway[.properties]
+  application:
+    name: gateway-service
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+  cloud:
+    refresh:
+      # /actuator/refresh 会让 ConfigurationPropertiesRebinder 对每个 @ConfigurationProperties bean
+      # 做 destroyBean + initializeBean：绑定（BeanPostProcessor）先改字段，afterPropertiesSet() 后校验。
+      # 校验失败时字段已经改在活着的实例上了——比如 enabled=true 配了某条 route 额度 0，限流器当场
+      # 报 FAULTED，所有写请求 503。而且 rebind 会把异常抛出 refreshEnvironment()，本轮后面的 bean
+      # 全部不再刷新。所以集群限流的配置类不走 rebind：GatewayClusterRateLimitBudgetSource 另绑一个
+      # 新实例、校验通过才整体换快照，失败就留着上一份好的。
+      # 另外两个配置类也排除，它们都是「按请求现读、只在启动期校验」，被 rebind 改坏之后
+      # 没有任何一层会再发现：
+      #   GatewayResponseDeadlineProperties —— 绑定先把 default-deadline 改成负数、
+      #     afterPropertiesSet() 才抛，抛完那个负数还在活着的实例上，而过滤器只判 isZero()，
+      #     负 Duration 走的是 timeout 分支且立刻触发，那条路由从此每个请求都 504。
+      #   GatewayManagementProperties —— 令牌强度校验（非空、非 change-me、≥32 位）在
+      #     gatewayManagementEndpointTokenValidator 那个 InitializingBean 里，它不是
+      #     @ConfigurationProperties bean，刷新不会重跑。于是刷新能把一个 8 位弱令牌装上去，
+      #     而过滤器只做等值比较，照收。/actuator/env 回显 JWT_SECRET 和 29 条内部令牌，
+      #     这道门只能靠启动期那次校验守。
+      # 这两项要改就重启——它们本来也不是需要热调的东西。
+      # 这个键是覆盖而非追加，Hikari 的默认值必须自己写回来，否则刷新会去重建活着的连接池。
+      # 必须写成一行、逗号后不留空格：读取方是 StringUtils.commaDelimitedListToSet，它不 trim，
+      # YAML 折行（>- 之类）插进去的那个空格会让类名对不上，于是这行静默失效。
+      never-refreshable: com.zaxxer.hikari.HikariDataSource,com.foodorder.gateway.config.GatewayClusterRateLimitProperties,com.foodorder.gateway.config.GatewayResponseDeadlineProperties,com.foodorder.gateway.config.GatewayManagementProperties
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+    sentinel:
+      scg:
+        # Sentinel 网关过滤器默认 HIGHEST_PRECEDENCE（先于 JwtAuthGatewayFilter 的 -100 执行），
+        # 那样参数级流控读不到 JWT 过滤器注入的 X-User-Id，按用户限流形同虚设。
+        # 调到 -50（JWT 之后、路由转发之前）：仅已通过鉴权的请求才计入秒杀流控，
+        # 未认证的垃圾流量在 -100 就被 401 便宜地拒掉，不占用秒杀预算。
+        order: ${SENTINEL_SCG_FILTER_ORDER:-50}
+    gateway.server.webflux:
+      httpclient:
+        # Bound ordinary downstream calls so a stalled service cannot occupy a gateway
+        # connection indefinitely. Startup validation requires response-timeout > 0;
+        # streaming routes override it with route metadata below and remain exempt.
+        connect-timeout: ${GATEWAY_HTTP_CONNECT_TIMEOUT_MS:2000}
+        response-timeout: ${GATEWAY_HTTP_RESPONSE_TIMEOUT:30s}
+        pool:
+          # 默认的 ELASTIC 池是 maxConnections=Integer.MAX_VALUE + pendingAcquireTimeout=0：
+          # 下游变慢时网关会无上限地新建连接顶上去，把自己的 fd 和下游的连接数一起打满，
+          # 而且空闲连接永不回收。改成 FIXED 才有真正的上限和排队超时。
+          # 连接池按「下游地址」分池，所以 max-connections 是每个下游实例的上限，不是全局值。
+          type: ${GATEWAY_HTTP_POOL_TYPE:fixed}
+          # 必须显著大于单实例 SSE 上限：SSE 长连接在 HTTP/1.1 上整条流独占一个连接，
+          # notification 单实例 256（SSE_MAX_CONNECTIONS_PER_INSTANCE）+ ai 32，
+          # 留 500 给同一台下游，普通请求才不会被长连接挤干。
+          max-connections: ${GATEWAY_HTTP_POOL_MAX_CONNECTIONS:500}
+          # 池满后的排队上限，必须明显小于 response-timeout：否则请求可能把整个超时预算
+          # 耗在排队上，最终只暴露成一个笼统的超时，看不出真实原因是「池满」。
+          acquire-timeout: ${GATEWAY_HTTP_POOL_ACQUIRE_TIMEOUT_MS:5000}
+          # 空闲连接回收。驱逐只遍历 IDLE 队列（reactor-pool SimpleDequePool.evictInBackground），
+          # 借出中的连接不在其中，所以不会打断进行中的 SSE 流。
+          # max-life-time 故意不设：它同样只在获取/空闲时判定，但一旦下游改成 HTTP/2 多路复用，
+          # 「借出中」的语义会变，风险收益不对等，用 max-idle-time 就够了。
+          max-idle-time: ${GATEWAY_HTTP_POOL_MAX_IDLE_TIME:30s}
+          eviction-interval: ${GATEWAY_HTTP_POOL_EVICTION_INTERVAL:60s}
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowed-origin-patterns:
+              - ${CORS_ALLOWED_ORIGIN_PATTERN:http://localhost:5173}
+              # 新前端（FoodOrder-Frontend）开发端口
+              - http://localhost:5174
+            allowed-methods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowed-headers:
+              - Authorization
+              - Content-Type
+              - Idempotency-Key
+              - X-Requested-With
+              - X-CSRF-Token
+            # Refresh token is carried by an HttpOnly cookie; browser requests must
+            # be allowed to include it for the explicitly configured origins above.
+            allow-credentials: true
+      routes:
+        - id: product-user-dishes
+          uri: lb://product-service
+          predicates:
+            - Path=/api/user/merchant/*/dish/list
+        - id: merchant-user-browse
+          uri: lb://merchant-service
+          predicates:
+            - Path=/api/user/merchant/**
+        # 匿名凭据面单独成一个 Sentinel 资源。以前它混在下面的通配路由里，而通配路由
+        # 不在任何一层限流的点名范围内、兜底又默认关，等于全站最该防刷的入口在网关零规则。
+        # 只拆 POST：/api/auth/ping 是 GET，没有成本，留给通配路由。
+        - id: auth-command
+          uri: lb://auth-user-service
+          predicates:
+            - Method=POST
+            - Path=/api/auth/**
+        - id: auth-user-service
+          uri: lb://auth-user-service
+          predicates:
+            - Path=/api/auth/**,/api/user/**,/api/address/**,/api/admin/users/**
+
+        - id: admin-dashboard-service
+          uri: lb://merchant-service
+          predicates:
+            - Path=/api/admin/dashboard
+        - id: order-pickup
+          uri: lb://order-service
+          predicates:
+            - Method=GET,POST
+            - Path=/api/merchant/order/*/fulfillment/PICKUP,/api/order/*/pickup-code,/api/order/*/fulfillment/REISSUE_CODE
+        - id: merchant-order-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/merchant/order/**
+        - id: merchant-review-service
+          uri: lb://review-service
+          predicates:
+            - Path=/api/merchant/review/**
+        - id: merchant-shop-status
+          uri: lb://merchant-service
+          predicates:
+            - Path=/api/merchant/dish/update-merchant,/api/merchant/dish/*/toggle-open
+        - id: merchant-statistics-service
+          uri: lb://merchant-service
+          predicates:
+            - Path=/api/merchant/statistics/**
+        - id: product-merchant-service
+          uri: lb://product-service
+          predicates:
+            - Path=/api/merchant/dish/**,/api/merchant/dish-category/**
+        - id: marketing-merchant-service
+          uri: lb://marketing-service
+          predicates:
+            - Path=/api/merchant/coupon/**,/api/merchant/activity/**,/api/marketing/merchant/**
+        - id: merchant-service
+          uri: lb://merchant-service
+          predicates:
+            - Path=/api/merchant/**,/api/admin/merchant/**,/api/merchant-chat/**
+
+        # High-cost ordinary commands have separate route resources so an optional
+        # Sentinel budget cannot be consumed by unrelated reads. The budgets are
+        # disabled by default until a capacity review supplies non-zero values.
+        - id: order-create
+          uri: lb://order-service
+          predicates:
+            - Method=POST
+            - Path=/api/order/create,/api/order/quote
+          filters:
+            - name: SentinelCircuitBreaker
+              args:
+                name: gateway-breaker:order-service
+        - id: order-service
+          uri: lb://order-service
+          predicates:
+            - Path=/api/order/**,/api/cart/**,/api/admin/order/**
+        - id: payment-command
+          uri: lb://payment-service
+          predicates:
+            - Method=POST
+            - Path=/api/payments/**
+          filters:
+            - name: SentinelCircuitBreaker
+              args:
+                name: gateway-breaker:payment-service
+        - id: payment-service
+          uri: lb://payment-service
+          predicates:
+            - Path=/api/payments/**
+        - id: wallet-recharge
+          uri: lb://wallet-service
+          predicates:
+            - Method=POST
+            - Path=/api/wallet/recharge
+          filters:
+            - name: SentinelCircuitBreaker
+              args:
+                name: gateway-breaker:wallet-service
+        - id: wallet-service
+          uri: lb://wallet-service
+          predicates:
+            - Path=/api/wallet/**
+        - id: notification-sse-service
+          uri: lb://notification-service
+          predicates:
+            - Path=/api/notifications/stream
+          filters:
+            # 资源和下面 notification-command 的刻意分开：熔断 entry 横跨整条流，一条正常的
+            # 30 分钟流量出来的 RT 是一百八十万毫秒，复用同一个资源会让长连接把命令接口熔断掉。
+            # 流式资源只装异常数规则，见 GatewayCircuitBreakerConfig.STREAMING_ROUTE_RESOURCES。
+            - name: SentinelCircuitBreaker
+              args:
+                name: gateway-breaker:notification-sse
+          metadata:
+            # SSE 长连接：关闭响应超时，否则网关默认超时会掐断事件流。
+            # 并发上限由 SseRateLimitConfig 的 THREAD grade 规则兜（不是靠超时）。
+            response-timeout: -1
+        - id: notification-command
+          uri: lb://notification-service
+          predicates:
+            - Method=POST,DELETE
+            - Path=/api/admin/notifications/**,/api/notifications/**
+          filters:
+            - name: SentinelCircuitBreaker
+              args:
+                name: gateway-breaker:notification-service
+        - id: notification-service
+          uri: lb://notification-service
+          predicates:
+            - Path=/api/admin/notifications/**,/api/notifications/**
+        - id: marketing-service
+          uri: lb://marketing-service
+          predicates:
+            - Path=/api/coupon/**,/api/activity/**,/api/points/**,/api/admin/coupon/**,/api/admin/activity/**,/api/admin/points/**
+        - id: review-service
+          uri: lb://review-service
+          predicates:
+            - Path=/api/review/**,/api/admin/review/**
+        - id: ai-chat-sse-service
+          uri: lb://ai-chat-service
+          predicates:
+            - Path=/api/chat/stream,/api/chat/assistant/turn/stream
+          filters:
+            # 同 notification-sse-service：独立资源、只装异常数规则。
+            - name: SentinelCircuitBreaker
+              args:
+                name: gateway-breaker:ai-chat-sse
+          metadata:
+            # AI streaming responses are long-lived; do not apply the ordinary response budget.
+            # 并发上限由 SseRateLimitConfig 的 THREAD grade 规则兜（不是靠超时）。
+            response-timeout: -1
+        - id: ai-command
+          uri: lb://ai-chat-service
+          predicates:
+            - Method=POST,DELETE
+            - Path=/api/chat/**
+          filters:
+            - name: SentinelCircuitBreaker
+              args:
+                name: gateway-breaker:ai-chat-service
+        - id: ai-chat-service
+          uri: lb://ai-chat-service
+          predicates:
+            - Path=/api/chat/**
+        - id: file-upload
+          uri: lb://file-service
+          predicates:
+            - Method=POST
+            - Path=/api/upload/**
+          filters:
+            - name: SentinelCircuitBreaker
+              args:
+                name: gateway-breaker:file-service
+        - id: file-service
+          uri: lb://file-service
+          predicates:
+            - Path=/api/upload/**,/static/**
+        - id: seckill-admin
+          uri: lb://seckill-service
+          predicates:
+            - Method=GET,POST
+            - Path=/api/seckill/admin/**
+        - id: seckill-merchant
+          uri: lb://seckill-service
+          predicates:
+            - Method=GET,POST,PUT
+            - Path=/api/seckill/merchant/**
+        - id: seckill-result
+          uri: lb://seckill-service
+          predicates:
+            - Method=GET
+            - Path=/api/seckill/result/{seckillNo}
+        - id: seckill-browse
+          uri: lb://seckill-service
+          predicates:
+            - Method=GET
+            - Path=/api/seckill/activities
+        - id: seckill-purchase
+          uri: lb://seckill-service
+          predicates:
+            - Method=POST
+            - Path=/api/seckill/{activityId}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Prometheus remains opt-in at the gateway boundary until a dedicated
+        # monitoring credential is provisioned for this deployment.
+        include: ${GATEWAY_MANAGEMENT_ENDPOINTS_EXPOSURE:health,info}
+
+jwt:
+  secret: ${JWT_SECRET}
+
+foodorder:
+  pickup-rate-limit:
+    route-qps: ${ORDER_PICKUP_GATEWAY_QPS:100}
+    user-qps: ${ORDER_PICKUP_GATEWAY_USER_QPS:2}
+  management:
+    prometheus-token: ${GATEWAY_MANAGEMENT_PROMETHEUS_TOKEN:}
+  gateway:
+    system-health:
+      # Public health aggregation is cached and bounded so a slow registry or
+      # unhealthy fleet cannot turn the endpoint into an unbounded fan-out.
+      probe-timeout: ${GATEWAY_SYSTEM_HEALTH_PROBE_TIMEOUT:2s}
+      deadline: ${GATEWAY_SYSTEM_HEALTH_DEADLINE:4s}
+      instance-probe-concurrency: ${GATEWAY_SYSTEM_HEALTH_INSTANCE_PROBE_CONCURRENCY:8}
+      cache-ttl: ${GATEWAY_SYSTEM_HEALTH_CACHE_TTL:10s}
+    # 秒杀各业务面使用独立 Sentinel route resource，避免购买、轮询、浏览和管理请求互相抢额度。
+    # 当前仍是单网关实例预算；环境变量保留旧 SECKILL_GATEWAY_* 作为迁移期 fallback。
+    # 旧键仅作迁移别名；新部署应使用按资源拆分的键。
+    seckill-qps: ${SECKILL_GATEWAY_QPS:300}
+    seckill-user-qps: ${SECKILL_GATEWAY_USER_QPS:2}
+    seckill-purchase-qps: ${SECKILL_PURCHASE_GATEWAY_QPS:${foodorder.gateway.seckill-qps:300}}
+    seckill-purchase-user-qps: ${SECKILL_PURCHASE_GATEWAY_USER_QPS:${foodorder.gateway.seckill-user-qps:2}}
+    seckill-result-qps: ${SECKILL_RESULT_GATEWAY_QPS:${foodorder.gateway.seckill-qps:300}}
+    seckill-result-user-qps: ${SECKILL_RESULT_GATEWAY_USER_QPS:${foodorder.gateway.seckill-user-qps:2}}
+    seckill-browse-qps: ${SECKILL_BROWSE_GATEWAY_QPS:${foodorder.gateway.seckill-qps:300}}
+    # 浏览按网关清洗并注入的 X-Client-IP 限流；0=关闭 IP 维度，仅保留 route 总 QPS。
+    seckill-browse-ip-qps: ${SECKILL_BROWSE_GATEWAY_IP_QPS:${foodorder.gateway.seckill-user-qps:2}}
+    seckill-merchant-qps: ${SECKILL_MERCHANT_GATEWAY_QPS:${foodorder.gateway.seckill-qps:300}}
+    seckill-merchant-user-qps: ${SECKILL_MERCHANT_GATEWAY_USER_QPS:${foodorder.gateway.seckill-user-qps:2}}
+    seckill-admin-qps: ${SECKILL_ADMIN_GATEWAY_QPS:${foodorder.gateway.seckill-qps:300}}
+    seckill-admin-user-qps: ${SECKILL_ADMIN_GATEWAY_USER_QPS:${foodorder.gateway.seckill-user-qps:2}}
+    # 匿名凭据面（POST /api/auth/**）的预算。和下面的 ordinary-* 相反，这里默认值就是
+    # 生效值：这条路由的成本画像是已知的（登录跑 BCrypt、验证码出短信），不需要等容量评审
+    # 才敢装规则，留 0 等于把漏洞原样留着。启动期强制 route 维度为正。
+    auth-command-qps: ${AUTH_COMMAND_GATEWAY_QPS:50}
+    # 单 IP 每秒额度，按网关清洗并注入的 X-Client-IP 计价。这条路由上 user 维度恒为 null
+    # （身份要等鉴权后才有），Sentinel 对 null 参数直接放行，所以 IP 是唯一能计价的键。
+    # 可以显式置 0 关闭：代理网段（GATEWAY_AUTH_TRUSTED_PROXY_CIDRS）一时配不出来时，
+    # 所有真实 IP 会坍缩成代理的那一个，此时宁可只留总量维度也别锁死全站登录。
+    auth-command-ip-qps: ${AUTH_COMMAND_GATEWAY_IP_QPS:5}
+    # Ordinary command budgets are intentionally disabled (0) until a capacity
+    # review supplies production values. Any non-zero value is local to one
+    # gateway JVM; it is not a cluster-wide quota.
+    # Set the guard to true only after all six route budgets are reviewed and
+    # configured; startup then rejects missing/invalid ordinary budgets.
+    ordinary-budget-required: ${ORDINARY_GATEWAY_BUDGET_REQUIRED:false}
+    ordinary-user-qps: ${ORDINARY_GATEWAY_USER_QPS:0}
+    ordinary-ip-qps: ${ORDINARY_GATEWAY_IP_QPS:0}
+    # Each dimension is independently optional: a zero route/user/IP value
+    # leaves that rule disabled. Non-zero values still apply per gateway JVM.
+    ordinary-order-create-qps: ${ORDINARY_ORDER_CREATE_GATEWAY_QPS:0}
+    ordinary-order-create-user-qps: ${ORDINARY_ORDER_CREATE_GATEWAY_USER_QPS:${foodorder.gateway.ordinary-user-qps:0}}
+    ordinary-payment-command-qps: ${ORDINARY_PAYMENT_GATEWAY_QPS:0}
+    ordinary-payment-command-user-qps: ${ORDINARY_PAYMENT_GATEWAY_USER_QPS:${foodorder.gateway.ordinary-user-qps:0}}
+    ordinary-wallet-recharge-qps: ${ORDINARY_WALLET_RECHARGE_GATEWAY_QPS:0}
+    ordinary-wallet-recharge-user-qps: ${ORDINARY_WALLET_RECHARGE_GATEWAY_USER_QPS:${foodorder.gateway.ordinary-user-qps:0}}
+    ordinary-file-upload-qps: ${ORDINARY_FILE_UPLOAD_GATEWAY_QPS:0}
+    ordinary-file-upload-user-qps: ${ORDINARY_FILE_UPLOAD_GATEWAY_USER_QPS:${foodorder.gateway.ordinary-user-qps:0}}
+    ordinary-file-upload-ip-qps: ${ORDINARY_FILE_UPLOAD_GATEWAY_IP_QPS:${foodorder.gateway.ordinary-ip-qps:0}}
+    ordinary-ai-command-qps: ${ORDINARY_AI_COMMAND_GATEWAY_QPS:0}
+    ordinary-ai-command-user-qps: ${ORDINARY_AI_COMMAND_GATEWAY_USER_QPS:${foodorder.gateway.ordinary-user-qps:0}}
+    ordinary-notification-command-qps: ${ORDINARY_NOTIFICATION_GATEWAY_QPS:0}
+    ordinary-notification-command-user-qps: ${ORDINARY_NOTIFICATION_GATEWAY_USER_QPS:${foodorder.gateway.ordinary-user-qps:0}}
+    # 两条 SSE 流式路由的准入预算。和上面 ordinary-* 的区别在量纲：
+    # sse-*-max-concurrent 是「同时挂着多少条流」（Sentinel THREAD grade），
+    # sse-*-qps 是「每秒能建多少条」（QPS grade）。一条流建好之后 QPS 规则就再也不会计到它，
+    # 所以真正兜住连接池的是并发上限，不是 QPS。
+    #
+    # 并发上限的默认值照抄下游已文档化的单实例上限（notification 的
+    # NOTIFICATION_SSE_MAX_CONNECTIONS_PER_INSTANCE=256、ai-chat 的
+    # AI_STREAM_MAX_CONCURRENT_PER_INSTANCE=32），网关侧不新增容量承诺。这两个数同时被
+    # GatewayResilienceConfig 用来校验 max-connections 必须大于它们之和，所以调大任何一个
+    # 都会连带要求把连接池调大——不能只改一边。
+    # 它们必须为正：留 0 会装出一条 count=0 的规则（拒绝所有流），而想表达「不限并发」就得填
+    # 一个极大的数，那时连接池校验会拒绝启动。无上限的长连接配固定池就是本项要修的漏洞。
+    sse-notification-max-concurrent: ${SSE_NOTIFICATION_GATEWAY_MAX_CONCURRENT:256}
+    sse-ai-max-concurrent: ${SSE_AI_GATEWAY_MAX_CONCURRENT:32}
+    # 建连速率默认 0（不装规则），同 ordinary-*：合理值取决于前端重连策略，等容量评审给。
+    # 并发上限挡不住「反复建连又立刻断开」，那种打法要靠这三个维度。
+    sse-notification-qps: ${SSE_NOTIFICATION_GATEWAY_QPS:0}
+    sse-notification-user-qps: ${SSE_NOTIFICATION_GATEWAY_USER_QPS:0}
+    sse-notification-ip-qps: ${SSE_NOTIFICATION_GATEWAY_IP_QPS:0}
+    sse-ai-qps: ${SSE_AI_GATEWAY_QPS:0}
+    sse-ai-user-qps: ${SSE_AI_GATEWAY_USER_QPS:0}
+    sse-ai-ip-qps: ${SSE_AI_GATEWAY_IP_QPS:0}
+    # 兜底限流：上面点名的 14 条路由之外，application.yml 里其余路由以前没有任何限流规则。
+    # 打开后从活的路由表逐「路由 × 维度」补空位，已评审预算永远优先，不会被放宽或替换。
+    # 注意它也会给已点名的路由补上空着的维度：只配了 route 总量的路由，user / IP 两维仍然
+    # 是空的，那两面等于没设防。默认关闭：开启会真的开始拒绝请求，得先过容量评审。
+    fallback-rate-limit-enabled: ${GATEWAY_FALLBACK_RATE_LIMIT_ENABLED:false}
+    # IP 维度是兜底的主力，开启时必须为正。原因是 Sentinel 的 ParamFlowChecker 对 null
+    # 参数值直接放行，而 X-User-Id 只在鉴权成功后才写入——只配 user 维度时，登录、注册、
+    # 匿名浏览这些最需要防刷的路由是静默空转的。
+    fallback-ip-qps: ${GATEWAY_FALLBACK_IP_QPS:0}
+    fallback-user-qps: ${GATEWAY_FALLBACK_USER_QPS:0}
+    # 兜底的 route 总量维度。留 0 是刻意的：这些路由的正常量级差异很大（商品浏览 vs
+    # 后台管理），一个统一的总量阈值大概率要么形同虚设要么误伤。
+    fallback-route-qps: ${GATEWAY_FALLBACK_ROUTE_QPS:0}
+    # Optional Redis-backed route budget shared by every gateway replica.
+    # It runs after JWT (-100) and after local Sentinel (spring.cloud.sentinel.scg.order,
+    # default -50): a request the local rules already rejected must not spend the
+    # shared budget first, or effective admission stays permanently below the
+    # configured value. Enabling it requires an explicit positive total QPS for all
+    # 12 managed routes, plus a positive user or IP QPS on each.
+    cluster-rate-limit:
+      enabled: ${GATEWAY_CLUSTER_RATE_LIMIT_ENABLED:false}
+      window: ${GATEWAY_CLUSTER_RATE_LIMIT_WINDOW:1s}
+      redis-timeout: ${GATEWAY_CLUSTER_RATE_LIMIT_REDIS_TIMEOUT:300ms}
+      key-prefix: ${GATEWAY_CLUSTER_RATE_LIMIT_KEY_PREFIX:foodorder:gateway:cluster-rate-limit}
+      route-qps:
+        auth-command: ${GATEWAY_CLUSTER_AUTH_COMMAND_QPS:0}
+        order-create: ${GATEWAY_CLUSTER_ORDER_CREATE_QPS:0}
+        payment-command: ${GATEWAY_CLUSTER_PAYMENT_COMMAND_QPS:0}
+        wallet-recharge: ${GATEWAY_CLUSTER_WALLET_RECHARGE_QPS:0}
+        file-upload: ${GATEWAY_CLUSTER_FILE_UPLOAD_QPS:0}
+        ai-command: ${GATEWAY_CLUSTER_AI_COMMAND_QPS:0}
+        notification-command: ${GATEWAY_CLUSTER_NOTIFICATION_COMMAND_QPS:0}
+        seckill-purchase: ${GATEWAY_CLUSTER_SECKILL_PURCHASE_QPS:0}
+        seckill-result: ${GATEWAY_CLUSTER_SECKILL_RESULT_QPS:0}
+        seckill-browse: ${GATEWAY_CLUSTER_SECKILL_BROWSE_QPS:0}
+        seckill-merchant: ${GATEWAY_CLUSTER_SECKILL_MERCHANT_QPS:0}
+        seckill-admin: ${GATEWAY_CLUSTER_SECKILL_ADMIN_QPS:0}
+      # 每条 route 至少要有 user 或 IP 其中一维为正，启动期强制。只配 route 总量的话，集群化
+      # 恰好漏掉了它本该解决的那件事：单实例 user 维度在 N 个网关下等于 N 倍限额，把总量搬到
+      # 集群却把这一维留在本机，单个调用方仍能吃满整条 route 的共享预算。
+      # 匿名面（auth-command、seckill-browse）没有 X-User-Id，只能靠 IP 维度。
+      user-qps:
+        auth-command: ${GATEWAY_CLUSTER_AUTH_COMMAND_USER_QPS:0}
+        order-create: ${GATEWAY_CLUSTER_ORDER_CREATE_USER_QPS:0}
+        payment-command: ${GATEWAY_CLUSTER_PAYMENT_COMMAND_USER_QPS:0}
+        wallet-recharge: ${GATEWAY_CLUSTER_WALLET_RECHARGE_USER_QPS:0}
+        file-upload: ${GATEWAY_CLUSTER_FILE_UPLOAD_USER_QPS:0}
+        ai-command: ${GATEWAY_CLUSTER_AI_COMMAND_USER_QPS:0}
+        notification-command: ${GATEWAY_CLUSTER_NOTIFICATION_COMMAND_USER_QPS:0}
+        seckill-purchase: ${GATEWAY_CLUSTER_SECKILL_PURCHASE_USER_QPS:0}
+        seckill-result: ${GATEWAY_CLUSTER_SECKILL_RESULT_USER_QPS:0}
+        seckill-browse: ${GATEWAY_CLUSTER_SECKILL_BROWSE_USER_QPS:0}
+        seckill-merchant: ${GATEWAY_CLUSTER_SECKILL_MERCHANT_USER_QPS:0}
+        seckill-admin: ${GATEWAY_CLUSTER_SECKILL_ADMIN_USER_QPS:0}
+      ip-qps:
+        auth-command: ${GATEWAY_CLUSTER_AUTH_COMMAND_IP_QPS:0}
+        order-create: ${GATEWAY_CLUSTER_ORDER_CREATE_IP_QPS:0}
+        payment-command: ${GATEWAY_CLUSTER_PAYMENT_COMMAND_IP_QPS:0}
+        wallet-recharge: ${GATEWAY_CLUSTER_WALLET_RECHARGE_IP_QPS:0}
+        file-upload: ${GATEWAY_CLUSTER_FILE_UPLOAD_IP_QPS:0}
+        ai-command: ${GATEWAY_CLUSTER_AI_COMMAND_IP_QPS:0}
+        notification-command: ${GATEWAY_CLUSTER_NOTIFICATION_COMMAND_IP_QPS:0}
+        seckill-purchase: ${GATEWAY_CLUSTER_SECKILL_PURCHASE_IP_QPS:0}
+        seckill-result: ${GATEWAY_CLUSTER_SECKILL_RESULT_IP_QPS:0}
+        seckill-browse: ${GATEWAY_CLUSTER_SECKILL_BROWSE_IP_QPS:0}
+        seckill-merchant: ${GATEWAY_CLUSTER_SECKILL_MERCHANT_IP_QPS:0}
+        seckill-admin: ${GATEWAY_CLUSTER_SECKILL_ADMIN_IP_QPS:0}
+    # Gateway route breakers are local to each gateway JVM. They use Sentinel
+    # exception-count and slow-call rules; values must be reviewed against
+    # downstream capacity before production changes.
+    breaker:
+      # Sentinel uses errorCount > count; 4 opens on the fifth technical failure.
+      exception-count: ${GATEWAY_BREAKER_EXCEPTION_COUNT:4}
+      slow-call-threshold-ms: ${GATEWAY_BREAKER_SLOW_CALL_THRESHOLD_MS:2000}
+      slow-call-ratio: ${GATEWAY_BREAKER_SLOW_CALL_RATIO:0.6}
+      time-window-seconds: ${GATEWAY_BREAKER_TIME_WINDOW_SECONDS:10}
+      min-request-amount: ${GATEWAY_BREAKER_MIN_REQUEST_AMOUNT:5}
+      stat-interval-ms: ${GATEWAY_BREAKER_STAT_INTERVAL_MS:10000}
+    # 一次请求从进网关到响应体写完的总时限。上面 httpclient.response-timeout 兜不住这件事：
+    # 它在 reactor-netty 里是一个 ReadTimeoutHandler，读到字节就重置，管的是「读空闲」。
+    # 下游每 29 秒吐一个字节，30s 的 response-timeout 永远不触发；慢读客户端把响应体的写
+    # 背压住时它也不响（server: 下没有任何空闲超时）。两种情况都能让一条连接被单方面
+    # 无限期占住，占的是 fixed 池里的一个位置。
+    #
+    # 默认 0（不限），同 ordinary-*：合理值取决于这个环境里最慢的合法请求有多慢，
+    # 猜一个数等于随时把一次正常的大文件上传截断。开启前先按 overrides 给 file-upload
+    # 之类的路由单独放宽。两条 SSE 路由永久豁免（流的正常形态就是不结束），
+    # 给它们配 overrides 会被启动期拒绝。
+    #
+    # 必须大于 response-timeout，启动期强制：反过来的话，下游卡在「连上了但不发响应头」
+    # 时总时限会先 cancel 掉请求，而 cancel 不计入熔断异常数——断路器永远开不了,
+    # 每个请求都要等满整个时限。
+    response-deadline:
+      default-deadline: ${GATEWAY_RESPONSE_DEADLINE:0}
+      overrides:
+        file-upload: ${GATEWAY_RESPONSE_DEADLINE_FILE_UPLOAD:${foodorder.gateway.response-deadline.default-deadline:0}}
+  gateway-auth:
+    token: ${GATEWAY_TOKEN:}
+    # 读 token 吊销版本的命令超时。这条读在每个带 token 的请求上，是全站延迟下限；
+    # 不配的话 Lettuce 默认 60s，Redis 卡住（而非拒连）时每个请求都会挂满 60 秒。
+    redis-timeout-millis: ${GATEWAY_AUTH_REDIS_TIMEOUT_MS:300}
+    # 读写请求均直接读取 token 版本，避免本地缓存延迟撤销；旧 TTL 环境变量不再生效。
+    # 部署拓扑，direct（客户端直连网关）或 proxy（网关在 Nginx / Ingress / LB 后面）。
+    # 它和下面的 trusted-proxy-cidrs 互为确认：proxy 必须配非空网段，direct 必须留空，
+    # 不一致直接启动失败。单看网段为空无法区分「有意直连」和「上了代理但忘了配」，而后者
+    # 的后果是所有真实 IP 坍缩成代理那一个——IP 维度限流全部失效，同时那份额度变成全站共享，
+    # 一台机器打满 auth-command-ip-qps 就能让所有人的登录一起 429。
+    # 声明错了光看配置发现不了，只有请求带着证据：见 foodorder.gateway.client.ip.forwarded.untrusted
+    # 这个计数（直连下应恒为 0），以及 GatewayUndeclaredProxyTopology 告警。
+    client-ip-topology: ${GATEWAY_AUTH_CLIENT_IP_TOPOLOGY:direct}
+    # 只有 TCP 对端命中这些 CIDR 时才信任 X-Forwarded-For；默认空表示直连部署，忽略所有代理头。
+    # Nginx/Ingress 部署必须配置为实际代理网段，例如 Docker bridge 的 172.16.0.0/12。
+    # 网段要卡到代理本身：范围内的任何主机都能用自填的 X-Forwarded-For 决定自己的计价键，
+    # 换着填就能绕过 IP 限流，还能把额度算到无辜 IP 头上。/0 会被启动期拒绝（等于谁都信）。
+    trusted-proxy-cidrs: ${GATEWAY_AUTH_TRUSTED_PROXY_CIDRS:}
+    # Redis 不可读时仍然拒绝（503）的写请求路径前缀；同路径 GET/HEAD/OPTIONS 降级放行。
+    # 默认覆盖用户资料/凭据、地址、订单、购物车、积分、商户、评价、通知、助手动作、上传、秒杀、资金和管理员状态变更。
+    # 留空则用代码里的默认清单（见 JwtAuthGatewayFilter.DEFAULT_SENSITIVE_PATH_PREFIXES）。
+    sensitive-path-prefixes: ${GATEWAY_AUTH_SENSITIVE_PATHS:/api/user/,/api/order/,/api/cart/,/api/points/,/api/merchant/,/api/merchant-chat/,/api/marketing/merchant/,/api/address/,/api/review/,/api/notifications/,/api/chat/,/api/coupon/,/api/upload/,/api/seckill/,/api/wallet/,/api/payments/,/api/admin/}

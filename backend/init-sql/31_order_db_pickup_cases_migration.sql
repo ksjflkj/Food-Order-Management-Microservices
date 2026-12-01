@@ -1,0 +1,102 @@
+-- 依赖 V7、V20、V29、V30；不回填历史自提保留规则或联系事实。
+USE order_db;
+CREATE TABLE IF NOT EXISTS order_pickup_policy (
+ order_id BIGINT NOT NULL,
+ rule_version VARCHAR(64) NOT NULL,
+ retention_seconds BIGINT NOT NULL,
+ reminder_seconds BIGINT NOT NULL,
+ max_reminders INT NOT NULL,
+ max_contacts INT NOT NULL,
+ max_retention_seconds BIGINT NOT NULL,
+ proposal_ttl_seconds BIGINT NOT NULL,
+ platform_owner_id BIGINT NOT NULL,
+ PRIMARY KEY(order_id),
+ CONSTRAINT chk_pickup_policy CHECK(retention_seconds>0 AND reminder_seconds>0 AND reminder_seconds<retention_seconds
+   AND max_retention_seconds>=retention_seconds AND max_retention_seconds<=604800 AND proposal_ttl_seconds BETWEEN 1 AND 604800
+   AND max_reminders BETWEEN 1 AND 10 AND max_contacts BETWEEN 1 AND 10 AND platform_owner_id>0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='创建时自提规则；不采用当前配置重算旧单';
+CREATE TABLE IF NOT EXISTS order_pickup_case (
+ order_id BIGINT NOT NULL,
+ merchant_id BIGINT NOT NULL,
+ ready_at_utc DATETIME(6) NOT NULL,
+ original_deadline_utc DATETIME(6) NOT NULL,
+ effective_deadline_utc DATETIME(6) NOT NULL,
+ stage VARCHAR(24) NOT NULL DEFAULT 'WAITING',
+ row_version BIGINT NOT NULL DEFAULT 0,
+ merchant_receiver_id BIGINT NOT NULL,
+ claimed_by BIGINT NULL,
+ reminder_sequence INT NOT NULL DEFAULT 0,
+ next_reminder_at_utc DATETIME(6) NULL,
+ contact_count INT NOT NULL DEFAULT 0,
+ current_proposal_id BIGINT NULL,
+ food_status VARCHAR(24) NOT NULL DEFAULT 'AVAILABLE',
+ manual_reason VARCHAR(64) NULL,
+ manual_at_utc DATETIME(6) NULL,
+ closed_reason VARCHAR(32) NULL,
+ closed_at_utc DATETIME(6) NULL,
+ next_scan_at_utc DATETIME(6) NULL,
+ scan_failures INT NOT NULL DEFAULT 0,
+ PRIMARY KEY(order_id),
+ KEY idx_pickup_scan(next_scan_at_utc,order_id),
+ KEY idx_pickup_queue(merchant_id,stage,effective_deadline_utc,order_id),
+ CONSTRAINT chk_pickup_case_stage CHECK(stage IN ('WAITING','CONTACT_DUE','FOLLOWING','MANUAL_REQUIRED','CLOSED')),
+ CONSTRAINT chk_pickup_case_time CHECK(original_deadline_utc>ready_at_utc AND effective_deadline_utc>=original_deadline_utc),
+ CONSTRAINT chk_pickup_case_food CHECK(food_status IN ('AVAILABLE','UNDELIVERABLE'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='自提案件；不替代订单/资金状态';
+CREATE TABLE IF NOT EXISTS order_pickup_contact (
+ id BIGINT NOT NULL AUTO_INCREMENT,
+ order_id BIGINT NOT NULL,
+ request_no VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,
+ actor_type VARCHAR(16) NOT NULL,
+ actor_id BIGINT NOT NULL,
+ channel VARCHAR(16) NOT NULL,
+ contact_result VARCHAR(40) NOT NULL,
+ contacted_at_utc DATETIME(6) NOT NULL,
+ conversation_id BIGINT NULL,
+ message_id BIGINT NULL,
+ verification_status VARCHAR(32) NOT NULL,
+ verified_at_utc DATETIME(6) NULL,
+ note VARCHAR(500) NOT NULL,
+ created_at_utc DATETIME(6) NOT NULL,
+ PRIMARY KEY(id),
+ UNIQUE KEY uk_pickup_contact_request(order_id,request_no),
+ KEY idx_pickup_contact_history(order_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='追加联系事实；聊天权限验证不代表同意';
+CREATE TABLE IF NOT EXISTS order_pickup_proposal (
+ id BIGINT NOT NULL AUTO_INCREMENT,
+ order_id BIGINT NOT NULL,
+ request_no VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,
+ proposed_by_type VARCHAR(16) NOT NULL,
+ proposed_by BIGINT NOT NULL,
+ proposed_deadline_utc DATETIME(6) NOT NULL,
+ expires_at_utc DATETIME(6) NOT NULL,
+ status VARCHAR(24) NOT NULL DEFAULT 'PENDING',
+ row_version BIGINT NOT NULL DEFAULT 0,
+ reason VARCHAR(500) NOT NULL,
+ created_at_utc DATETIME(6) NOT NULL,
+ decided_by BIGINT NULL,
+ decided_at_utc DATETIME(6) NULL,
+ PRIMARY KEY(id),
+ UNIQUE KEY uk_pickup_proposal_request(order_id,request_no),
+ KEY idx_pickup_proposal_history(order_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='提案与用户认证决定分别保存';
+CREATE TABLE IF NOT EXISTS order_pickup_event (
+ id BIGINT NOT NULL AUTO_INCREMENT,
+ order_id BIGINT NOT NULL,
+ request_no VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,
+ action VARCHAR(40) NOT NULL,
+ actor_type VARCHAR(16) NOT NULL,
+ actor_id BIGINT NOT NULL,
+ reason VARCHAR(500) NOT NULL,
+ basis VARCHAR(500) NULL,
+ contact_id BIGINT NULL,
+ proposal_id BIGINT NULL,
+ verification_status VARCHAR(32) NULL,
+ inspected_at_utc DATETIME(6) NULL,
+ previous_deadline_utc DATETIME(6) NULL,
+ new_deadline_utc DATETIME(6) NULL,
+ created_at_utc DATETIME(6) NOT NULL,
+ PRIMARY KEY(id),
+ UNIQUE KEY uk_pickup_event_request(order_id,request_no),
+ KEY idx_pickup_event_history(order_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='跟进/餐品处置/核查恢复依据；不驱动资金';

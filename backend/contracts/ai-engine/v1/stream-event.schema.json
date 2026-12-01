@@ -1,0 +1,275 @@
+{
+  "$defs": {
+    "ErrorResult": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "integer"
+        },
+        "data": {
+          "default": null,
+          "title": "Data",
+          "type": "null"
+        },
+        "error": {
+          "enum": [
+            "UNAUTHORIZED",
+            "INVALID_REQUEST",
+            "REQUEST_TOO_LARGE",
+            "OVERLOADED",
+            "DEADLINE",
+            "PROVIDER_UNAVAILABLE",
+            "INVALID_OUTPUT",
+            "INTERNAL_ERROR",
+            "CANCELLED"
+          ],
+          "title": "Error",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "error"
+      ],
+      "title": "ErrorResult",
+      "type": "object"
+    },
+    "FinalAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "maxItems": 0,
+          "title": "Citations",
+          "type": "array"
+        },
+        "content": {
+          "maxLength": 16000,
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        },
+        "type": {
+          "const": "final",
+          "default": "final",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "title": "FinalAnswer",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "StepCompletedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/StepResponse"
+        },
+        "event": {
+          "const": "step_completed",
+          "title": "Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ],
+      "title": "StepCompletedEvent",
+      "type": "object"
+    },
+    "StepErrorEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/ErrorResult"
+        },
+        "event": {
+          "const": "error",
+          "title": "Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ],
+      "title": "StepErrorEvent",
+      "type": "object"
+    },
+    "StepResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "discriminator": {
+            "mapping": {
+              "final": "#/$defs/FinalAnswer",
+              "tool_calls": "#/$defs/ToolCalls"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/FinalAnswer"
+            },
+            {
+              "$ref": "#/$defs/ToolCalls"
+            }
+          ],
+          "title": "Outcome"
+        },
+        "stepId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "title": "Stepid",
+          "type": "string"
+        },
+        "turnId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "title": "Turnid",
+          "type": "string"
+        },
+        "version": {
+          "const": "1",
+          "default": "1",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "turnId",
+        "stepId",
+        "outcome"
+      ],
+      "title": "StepResponse",
+      "type": "object"
+    },
+    "TextDelta": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "maxLength": 16000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "TextDelta",
+      "type": "object"
+    },
+    "TextDeltaEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/TextDelta"
+        },
+        "event": {
+          "const": "text_delta",
+          "title": "Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ],
+      "title": "TextDeltaEvent",
+      "type": "object"
+    },
+    "ToolCall": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Arguments",
+          "type": "object"
+        },
+        "callId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "title": "Callid",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "callId",
+        "name",
+        "arguments"
+      ],
+      "title": "ToolCall",
+      "type": "object"
+    },
+    "ToolCalls": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "items": {
+            "$ref": "#/$defs/ToolCall"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Calls",
+          "type": "array"
+        },
+        "type": {
+          "const": "tool_calls",
+          "default": "tool_calls",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "calls"
+      ],
+      "title": "ToolCalls",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "error": "#/$defs/StepErrorEvent",
+      "step_completed": "#/$defs/StepCompletedEvent",
+      "text_delta": "#/$defs/TextDeltaEvent"
+    },
+    "propertyName": "event"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/TextDeltaEvent"
+    },
+    {
+      "$ref": "#/$defs/StepCompletedEvent"
+    },
+    {
+      "$ref": "#/$defs/StepErrorEvent"
+    }
+  ]
+}

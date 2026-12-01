@@ -1,0 +1,674 @@
+{
+  "components": {
+    "schemas": {
+      "Budget": {
+        "additionalProperties": false,
+        "properties": {
+          "maxOutputTokens": {
+            "default": 1024,
+            "maximum": 1024.0,
+            "minimum": 1.0,
+            "title": "Maxoutputtokens",
+            "type": "integer"
+          },
+          "remainingTimeMs": {
+            "maximum": 300000.0,
+            "minimum": 1.0,
+            "title": "Remainingtimems",
+            "type": "integer"
+          },
+          "remainingToolCalls": {
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Remainingtoolcalls",
+            "type": "integer"
+          },
+          "remainingToolRounds": {
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Remainingtoolrounds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "remainingTimeMs",
+          "remainingToolRounds",
+          "remainingToolCalls"
+        ],
+        "title": "Budget",
+        "type": "object"
+      },
+      "FinalAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "maxItems": 0,
+            "title": "Citations",
+            "type": "array"
+          },
+          "content": {
+            "maxLength": 16000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "type": {
+            "const": "final",
+            "default": "final",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "FinalAnswer",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HistoryMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "HistoryMessage",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "PageContext": {
+        "additionalProperties": false,
+        "properties": {
+          "merchantId": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,18}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merchantid"
+          },
+          "orderId": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,18}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Orderid"
+          }
+        },
+        "title": "PageContext",
+        "type": "object"
+      },
+      "StepRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedTools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolDefinition"
+            },
+            "maxItems": 6,
+            "title": "Allowedtools",
+            "type": "array"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/Budget"
+          },
+          "content": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryMessage"
+            },
+            "maxItems": 20,
+            "title": "History",
+            "type": "array"
+          },
+          "pageContext": {
+            "$ref": "#/components/schemas/PageContext"
+          },
+          "promptVersion": {
+            "enum": [
+              "user-v1",
+              "user-proposal-v1"
+            ],
+            "title": "Promptversion",
+            "type": "string"
+          },
+          "role": {
+            "const": "USER",
+            "title": "Role",
+            "type": "string"
+          },
+          "stepId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Stepid",
+            "type": "string"
+          },
+          "taskContext": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "toolExchanges": {
+            "items": {
+              "$ref": "#/components/schemas/ToolExchange"
+            },
+            "maxItems": 3,
+            "title": "Toolexchanges",
+            "type": "array"
+          },
+          "turnId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Turnid",
+            "type": "string"
+          },
+          "version": {
+            "const": "1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "turnId",
+          "stepId",
+          "promptVersion",
+          "role",
+          "content",
+          "budget"
+        ],
+        "title": "StepRequest",
+        "type": "object"
+      },
+      "StepResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "discriminator": {
+              "mapping": {
+                "final": "#/components/schemas/FinalAnswer",
+                "tool_calls": "#/components/schemas/ToolCalls"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FinalAnswer"
+              },
+              {
+                "$ref": "#/components/schemas/ToolCalls"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "stepId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Stepid",
+            "type": "string"
+          },
+          "turnId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Turnid",
+            "type": "string"
+          },
+          "version": {
+            "const": "1",
+            "default": "1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turnId",
+          "stepId",
+          "outcome"
+        ],
+        "title": "StepResponse",
+        "type": "object"
+      },
+      "StepResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "const": 200,
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/StepResponse"
+          },
+          "message": {
+            "const": "success",
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "StepResult",
+        "type": "object"
+      },
+      "TaskContext": {
+        "additionalProperties": false,
+        "properties": {
+          "explicitSelectionRecorded": {
+            "default": false,
+            "title": "Explicitselectionrecorded",
+            "type": "boolean"
+          },
+          "subjectId": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,18}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subjectid"
+          },
+          "topic": {
+            "enum": [
+              "none",
+              "orders",
+              "dishes",
+              "merchants"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic"
+        ],
+        "title": "TaskContext",
+        "type": "object"
+      },
+      "ToolCall": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Arguments",
+            "type": "object"
+          },
+          "callId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Callid",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "callId",
+          "name",
+          "arguments"
+        ],
+        "title": "ToolCall",
+        "type": "object"
+      },
+      "ToolCalls": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/ToolCall"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Calls",
+            "type": "array"
+          },
+          "type": {
+            "const": "tool_calls",
+            "default": "tool_calls",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "title": "ToolCalls",
+        "type": "object"
+      },
+      "ToolDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "inputSchema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Inputschema",
+            "type": "object"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "inputSchema"
+        ],
+        "title": "ToolDefinition",
+        "type": "object"
+      },
+      "ToolExchange": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/ToolCall"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Calls",
+            "type": "array"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ToolResult"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls",
+          "results"
+        ],
+        "title": "ToolExchange",
+        "type": "object"
+      },
+      "ToolResult": {
+        "additionalProperties": false,
+        "properties": {
+          "callId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Callid",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "forbidden",
+              "unavailable",
+              "unknown",
+              "not_found",
+              "invalid_arguments"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "callId",
+          "name",
+          "status",
+          "source"
+        ],
+        "title": "ToolResult",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "FoodOrder internal AI engine",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health/live": {
+      "get": {
+        "operationId": "health_health_live_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/internal/ai-engine/v1/metrics": {
+      "get": {
+        "operationId": "metrics_internal_ai_engine_v1_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Metrics"
+      }
+    },
+    "/internal/ai-engine/v1/steps": {
+      "post": {
+        "operationId": "step_internal_ai_engine_v1_steps_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Step"
+      }
+    },
+    "/internal/ai-engine/v1/steps/stream": {
+      "post": {
+        "operationId": "stream_step_internal_ai_engine_v1_steps_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Step"
+      }
+    }
+  }
+}

@@ -1,0 +1,122 @@
+server:
+  port: 9107
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:classpath:foodorder-feign-resilience.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: ai-chat-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_HOST_PORT:13306}/ai_chat_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${MYSQL_USE_SSL:true}}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+  ai:
+    retry:
+      # Bound Spring AI 2.x provider retries so they stay inside the request budget.
+      max-attempts: ${AI_PROVIDER_RETRY_MAX_ATTEMPTS:2}
+      backoff:
+        initial-interval: ${AI_PROVIDER_RETRY_INITIAL_INTERVAL:1s}
+        multiplier: ${AI_PROVIDER_RETRY_BACKOFF_MULTIPLIER:2}
+        max-interval: ${AI_PROVIDER_RETRY_MAX_INTERVAL:5s}
+    openai:
+      api-key: ${DEEPSEEK_API_KEY:}
+      base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      # Keep transport timeout and retries on the Spring AI 2.x OpenAI SDK's
+      # common client properties. SDK retries are disabled so spring.ai.retry
+      # is enforced by AiProviderRequestInterceptor as the single retry policy.
+      timeout: ${AI_PROVIDER_OPENAI_TIMEOUT:${AI_PROVIDER_HTTP_READ_TIMEOUT:60s}}
+      max-retries: ${AI_PROVIDER_OPENAI_MAX_RETRIES:0}
+      chat:
+        model: ${DEEPSEEK_MODEL:deepseek-chat}
+        temperature: 0.7
+        max-tokens: 1024
+
+ai:
+  chat:
+    max-history-rounds: 10
+    session-ttl-seconds: 7200
+    daily-limit: 100
+  # Transport budgets for the Spring AI provider client. These are separate
+  # from the stream idle/absolute lifetime guards below.
+  provider:
+    http:
+      connect-timeout: ${AI_PROVIDER_CONNECT_TIMEOUT:3s}
+      # Must leave room for the synchronous call deadline and bounded retry budget.
+      sync-read-timeout: ${AI_PROVIDER_SYNC_READ_TIMEOUT:8s}
+      read-timeout: ${AI_PROVIDER_READ_TIMEOUT:60s}
+    sync-call:
+      deadline: ${AI_PROVIDER_SYNC_CALL_DEADLINE:25s}
+      max-concurrent-calls: ${AI_PROVIDER_SYNC_MAX_CONCURRENT_CALLS:4}
+  stream:
+    # 本机保护值，不代表集群生产容量；上线前需按实例规格和模型供应商并发额度压测调整。
+    max-concurrent-per-instance: ${AI_STREAM_MAX_CONCURRENT_PER_INSTANCE:32}
+    max-concurrent-per-user: ${AI_STREAM_MAX_CONCURRENT_PER_USER:2}
+    max-concurrent-per-ip: ${AI_STREAM_MAX_CONCURRENT_PER_IP:8}
+    cluster-quota:
+      # 默认关闭；启用后所有副本通过 Redis 租约共享一个总并发上限。
+      enabled: ${AI_STREAM_CLUSTER_QUOTA_ENABLED:false}
+      max-concurrent: ${AI_STREAM_CLUSTER_MAX_CONCURRENT:0}
+      lease-duration: ${AI_STREAM_CLUSTER_LEASE_DURATION:6m}
+      key-prefix: ${AI_STREAM_CLUSTER_KEY_PREFIX:foodorder:ai:stream:cluster}
+    # idle-timeout 是相邻数据片段的最大间隔；max-duration 是整条流的绝对生命周期。
+    idle-timeout: ${AI_STREAM_IDLE_TIMEOUT:30s}
+    max-duration: ${AI_STREAM_MAX_DURATION:5m}
+  assistant:
+    after-sale-read-tools-enabled: ${AI_AFTER_SALE_READ_TOOLS_ENABLED:false}
+    action-ttl-seconds: 300
+    # 覆盖 AI 工具远程任务的提交、线程池排队和等待时间。
+    remote-fanout-deadline: ${AI_ASSISTANT_REMOTE_FANOUT_DEADLINE:4s}
+    merchant-read-tools-enabled: ${AI_MERCHANT_READ_TOOLS_ENABLED:true}
+    # 本地兼容开启；测试/生产环境先显式设为 false，完成灰度验证后再开启。
+    admin-read-tools-enabled: ${AI_ADMIN_READ_TOOLS_ENABLED:true}
+    # 与 order-service 的普通订单支付期限共用同一环境变量；超时后仍待支付才属于异常。
+    order-payment-timeout: ${ORDER_PAYMENT_TIMEOUT:15m}
+
+mybatis-plus:
+  type-aliases-package: com.foodorder.aichat.assistant.audit
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: ${AI_CHAT_MANAGEMENT_ENDPOINTS_EXPOSURE:health,info}
+
+foodorder:
+  management:
+    # Prometheus uses a dedicated credential and remains opt-in at this service boundary.
+    prometheus-token: ${AI_CHAT_MANAGEMENT_PROMETHEUS_TOKEN:}
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:ai-chat-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    # Pairwise credentials for every Feign target; an unmapped target fails
+    # closed on first call instead of falling back to the shared token.
+    outbound-tokens:
+      review-service: ${AI_CHAT_TO_REVIEW_INTERNAL_TOKEN:}
+      product-service: ${AI_CHAT_TO_PRODUCT_INTERNAL_TOKEN:}
+      order-service: ${AI_CHAT_TO_ORDER_INTERNAL_TOKEN:}
+      seckill-service: ${AI_CHAT_TO_SECKILL_INTERNAL_TOKEN:}
+      notification-service: ${AI_CHAT_TO_NOTIFICATION_INTERNAL_TOKEN:}
+      merchant-service: ${AI_CHAT_TO_MERCHANT_INTERNAL_TOKEN:}
+      marketing-service: ${AI_CHAT_TO_MARKETING_INTERNAL_TOKEN:}
+      auth-user-service: ${AI_CHAT_TO_AUTH_USER_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}

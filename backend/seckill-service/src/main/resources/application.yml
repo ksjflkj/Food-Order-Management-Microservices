@@ -1,0 +1,151 @@
+server:
+  port: 9114
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:classpath:foodorder-feign-resilience.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: seckill-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_HOST_PORT:13306}/seckill_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${MYSQL_USE_SSL:true}}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # 单实例最多 10 个 DB 连接；MQ 默认占 4 个主消费线程 + 1 个 DLQ 线程，
+      # 至少保留 5 个连接给调度、补偿和 HTTP 请求。启动校验会拒绝不足的组合；
+      # 副本数仍会线性放大数据库总连接数。
+      maximum-pool-size: ${SECKILL_DB_MAX_POOL_SIZE:10}
+      minimum-idle: ${SECKILL_DB_MIN_IDLE:2}
+      connection-timeout: ${SECKILL_DB_CONNECTION_TIMEOUT_MS:2000}
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.foodorder.seckill.entity
+
+rocketmq:
+  name-server: ${ROCKETMQ_NAME_SERVER:localhost:9876}
+  producer:
+    group: ${ROCKETMQ_SECKILL_PRODUCER_GROUP:seckill-producer}
+    send-message-timeout: 3000
+    retry-times-when-send-failed: 2
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: ${SECKILL_MANAGEMENT_ENDPOINTS_EXPOSURE:health,info}
+
+foodorder:
+  management:
+    prometheus-token: ${SECKILL_MANAGEMENT_PROMETHEUS_TOKEN:}
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:seckill-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    # Pairwise credentials for every Feign target; an unmapped target fails
+    # closed on first call instead of falling back to the shared token.
+    outbound-tokens:
+      product-service: ${SECKILL_TO_PRODUCT_INTERNAL_TOKEN:}
+      merchant-service: ${SECKILL_TO_MERCHANT_INTERNAL_TOKEN:}
+      order-service: ${SECKILL_TO_ORDER_INTERNAL_TOKEN:}
+    # Callers permitted on this service's internal endpoints; once this map
+    # exists, unknown callers and the legacy shared token are both rejected.
+    inbound-tokens:
+      order-service: ${ORDER_TO_SECKILL_INTERNAL_TOKEN:}
+      ai-chat-service: ${AI_CHAT_TO_SECKILL_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}
+  seckill:
+    # 活动视图的商品/商家两路 Feign 共用单次绝对预算；涵盖线程池排队与远程等待。
+    activity-remote-deadline: ${SECKILL_ACTIVITY_REMOTE_DEADLINE:4s}
+    # 旧公开活动接口没有分页参数，服务端只返回最新开始的一批，避免冷请求无界 fan-out。
+    public-activity:
+      visible-limit: ${SECKILL_PUBLIC_ACTIVITY_VISIBLE_LIMIT:100}
+    topic: ${ROCKETMQ_SECKILL_TOPIC:seckill-order-topic}
+    consumer-group: ${ROCKETMQ_SECKILL_CONSUMER_GROUP:seckill-consumer}
+    dlq-consumer-group: ${ROCKETMQ_SECKILL_DLQ_CONSUMER_GROUP:seckill-dlq-consumer}
+    # Broker 保留 reconsumeTimes：主链延迟级别 3..10，进入 DLQ 时计数为 9，
+    # DLQ 延迟级别为 12..18，精确计划退避约 4h38m40s。启动校验使用保守的
+    # 5h07m20s 留存预算（将 DLQ 视为从 level 3 重新开始）；默认保留 6h。
+    result-ttl: ${SECKILL_RESULT_TTL:6h}
+    # 未决预留对账收敛延迟：活动结束超过该时长后，允许把 metrics 差额记为失败并归还库存。
+    # 默认 12h，为 MQ 最坏窗口留出恢复余量；必须短于 state-retention，启动时交叉校验。
+    pending-reconcile-delay: ${SECKILL_PENDING_RECONCILE_DELAY:12h}
+    # 秒杀单落库消费者的限速：每秒最多处理多少条，平滑保护 DB。
+    # 这是单实例预算；多副本总速率约为该值乘以活跃实例数，不等于集群总预算。
+    consume-permits-per-second: ${SECKILL_CONSUME_PERMITS:200}
+    # 可选的集群级消费总预算。默认关闭，启用前必须经过容量审批；主链与 DLQ
+    # 共用同一 Redis 固定窗口。Redis 不可用时 fail-closed，让 RocketMQ 重试消息。
+    cluster-consume-budget:
+      enabled: ${SECKILL_CLUSTER_CONSUME_BUDGET_ENABLED:false}
+      permits-per-second: ${SECKILL_CLUSTER_CONSUME_PERMITS_PER_SECOND:0}
+      window: ${SECKILL_CLUSTER_CONSUME_BUDGET_WINDOW:1s}
+      key-prefix: ${SECKILL_CLUSTER_CONSUME_BUDGET_KEY_PREFIX:foodorder:seckill:mq:consume-budget}
+    mq-consumer:
+      # RocketMQ Spring starter 2.3.6 默认每个 listener 为 20/64 线程、每队列缓存 1000 条；
+      # 显式收紧；每个 listener 的预取不超过其线程数的 16 倍，避免把大 backlog
+      # 当成吞吐能力。线程数与 Hikari 最大连接数在启动时做跨配置校验。
+      main-threads: ${SECKILL_MQ_MAIN_THREADS:4}
+      main-prefetch-messages: ${SECKILL_MQ_MAIN_PREFETCH_MESSAGES:64}
+      dlq-threads: ${SECKILL_MQ_DLQ_THREADS:1}
+      dlq-prefetch-messages: ${SECKILL_MQ_DLQ_PREFETCH_MESSAGES:8}
+    dlq-replay:
+      max-batch-size: ${SECKILL_DLQ_REPLAY_MAX_BATCH_SIZE:5}
+      permits-per-second: ${SECKILL_DLQ_REPLAY_PERMITS_PER_SECOND:5}
+      window: ${SECKILL_DLQ_REPLAY_BUDGET_WINDOW:1s}
+      key-prefix: ${SECKILL_DLQ_REPLAY_BUDGET_KEY_PREFIX:foodorder:seckill:dlq:replay-budget}
+      claim-timeout: ${SECKILL_DLQ_REPLAY_CLAIM_TIMEOUT:10m}
+    max-activity-stock: ${SECKILL_MAX_ACTIVITY_STOCK:1000}
+    # 0s 表示不要求提交审核的最小提前量（仍不允许开始时间早于当前时间）。
+    min-review-lead-time: ${SECKILL_MIN_REVIEW_LEAD_TIME:0s}
+    schedule-batch-size: ${SECKILL_SCHEDULE_BATCH_SIZE:100}
+    # Redis 预热失败按 5s、10s、20s... 指数退避；总尝试次数达到上限后转人工处理，不再自动扫描。
+    warmup-max-attempts: ${SECKILL_WARMUP_MAX_ATTEMPTS:5}
+    warmup-retry-base: ${SECKILL_WARMUP_RETRY_BASE:5s}
+    warmup-retry-max: ${SECKILL_WARMUP_RETRY_MAX:5m}
+    stock-reservation-batch-size: ${SECKILL_STOCK_RESERVATION_BATCH_SIZE:50}
+    stock-reservation-scan-delay: ${SECKILL_STOCK_RESERVATION_SCAN_DELAY:5s}
+    stock-reservation-max-attempts: ${SECKILL_STOCK_RESERVATION_MAX_ATTEMPTS:5}
+    stock-reservation-retry-base: ${SECKILL_STOCK_RESERVATION_RETRY_BASE:5s}
+    stock-reservation-retry-max: ${SECKILL_STOCK_RESERVATION_RETRY_MAX:5m}
+    # 预占链路最多串行 4 个逻辑 Feign 调用；GET/HEAD 最多两次、写请求一次，
+    # 启动门禁按 default + client contextId
+    # 的实际 connect/read timeout 计算（显式 contextId 不使用 service name 配置），
+    # 并要求 connect/read timeout 显式配置、default-to-properties=true、客户端继承父配置，
+    # 配置项和 Feign 子上下文必须使用公共的有限读重试策略，禁止 builder customizer。
+    # 当前默认预算为 7 次 transport budget + 最多 600ms 退避 + 5s 余量 = 40.6s，
+    # 租约必须严格大于该预算。
+    stock-reservation-lease-duration: ${SECKILL_STOCK_RESERVATION_LEASE_DURATION:45s}
+    materialize-batch-size: ${SECKILL_MATERIALIZE_BATCH_SIZE:100}
+    materialize-scan-delay: ${SECKILL_MATERIALIZE_SCAN_DELAY:5s}
+    materialize-lease-duration: ${SECKILL_MATERIALIZE_LEASE_DURATION:30s}
+    materialize-retry-base: ${SECKILL_MATERIALIZE_RETRY_BASE:5s}
+    materialize-retry-max: ${SECKILL_MATERIALIZE_RETRY_MAX:5m}
+    release-batch-size: ${SECKILL_RELEASE_BATCH_SIZE:100}
+    release-scan-delay: ${SECKILL_RELEASE_SCAN_DELAY:5s}
+    release-lease-duration: ${SECKILL_RELEASE_LEASE_DURATION:30s}
+    release-retry-base: ${SECKILL_RELEASE_RETRY_BASE:5s}
+    release-retry-max: ${SECKILL_RELEASE_RETRY_MAX:5m}
+    stock-release-batch-size: ${SECKILL_STOCK_RELEASE_BATCH_SIZE:50}
+    stock-release-scan-delay: ${SECKILL_STOCK_RELEASE_SCAN_DELAY:5s}
+    state-retention: ${SECKILL_STATE_RETENTION:24h}
+    max-cancellation-rebuys: ${SECKILL_MAX_CANCELLATION_REBUYS:1}
+    cancellation-cooldown: ${SECKILL_CANCELLATION_COOLDOWN:30s}

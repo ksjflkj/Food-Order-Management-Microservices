@@ -1,0 +1,51 @@
+{
+  "inbound": {
+    "caller": "ai-chat-service",
+    "callerHeader": "X-Internal-Caller",
+    "tokenEnv": "AI_CHAT_TO_AI_ENGINE_INTERNAL_TOKEN",
+    "tokenHeader": "X-Internal-Token"
+  },
+  "javaCaller": {
+    "client": "ai-chat-service/src/main/java/com/foodorder/aichat/client/AiEngineClient.java",
+    "config": "ai-chat-service/src/main/resources/application-python-ai-engine.yml",
+    "profile": "python-ai-engine",
+    "service": "ai-chat-service"
+  },
+  "javaEdgeRegistered": true,
+  "javaProductionEdgeEnabled": false,
+  "javaProposalStageDefault": "NONE",
+  "javaTaskState": "identity-isolated-redis-query-and-explicit-selection",
+  "mavenModule": false,
+  "phase": "controlled-proposals-PY-05-default-disabled",
+  "proposalArguments": "opaque-selection-reference-only",
+  "proposalPrompt": "user-proposal-v1",
+  "publicGatewayRoute": false,
+  "routes": [
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/health/live"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/internal/ai-engine/v1/metrics"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/internal/ai-engine/v1/steps"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/internal/ai-engine/v1/steps/stream"
+    }
+  ],
+  "service": "ai-engine-service",
+  "taskContext": "query-reference-only-not-facts-or-authorization"
+}

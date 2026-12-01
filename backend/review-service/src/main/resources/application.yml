@@ -1,0 +1,72 @@
+server:
+  port: 9106
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:classpath:foodorder-feign-resilience.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: review-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_HOST_PORT:13306}/review_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${MYSQL_USE_SSL:true}}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+      # 店铺评价缓存在店铺页展示路径上，是同步阻塞调用。不配则 Lettuce 默认 60s：
+      # Redis 卡住（而非拒连）时会占住请求线程满 60 秒，池耗尽后拖垮整个服务。
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.foodorder.review.entity
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+foodorder:
+  # 店铺评价列表读缓存（店铺页高频入口，enrich 后整体缓存，命中连 RPC 一起省）。
+  # 仅读缓存、可整体关闭；发评/屏蔽/回复/追评四个写路径提交后主动失效。
+  merchant-review-cache:
+    enabled: ${MERCHANT_REVIEW_CACHE_ENABLED:true}
+    ttl: ${MERCHANT_REVIEW_CACHE_TTL:60s}
+    ttl-jitter: ${MERCHANT_REVIEW_CACHE_TTL_JITTER:10s}
+  # 旧公开接口没有分页参数，固定只返回最新一批评价，避免冷缓存无界读。
+  merchant-review-list:
+    public-limit: ${MERCHANT_REVIEW_PUBLIC_LIST_LIMIT:100}
+  # assistant 评价洞察的整次请求预算，覆盖 owner 解析和所有门店批次查询。
+  merchant-review-insight:
+    deadline: ${MERCHANT_REVIEW_INSIGHT_DEADLINE:4s}
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:review-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    # Pairwise credentials for every Feign target; an unmapped target fails
+    # closed on first call instead of falling back to the shared token.
+    outbound-tokens:
+      auth-user-service: ${REVIEW_TO_AUTH_USER_INTERNAL_TOKEN:}
+      order-service: ${REVIEW_TO_ORDER_INTERNAL_TOKEN:}
+      merchant-service: ${REVIEW_TO_MERCHANT_INTERNAL_TOKEN:}
+    # Callers permitted on this service's internal endpoints; once this map
+    # exists, unknown callers and the legacy shared token are both rejected.
+    inbound-tokens:
+      ai-chat-service: ${AI_CHAT_TO_REVIEW_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}

@@ -1,0 +1,96 @@
+server:
+  port: 9101
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: auth-user-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_HOST_PORT:13306}/user_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${MYSQL_USE_SSL:true}}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+      # 登录要先读 token 吊销版本才签发令牌，这条读是同步阻塞的。
+      # 不配则 Lettuce 默认 60s：Redis 卡住（而非拒连）时每个登录请求会占住一个
+      # 请求线程满 60 秒，池耗尽后连不依赖 Redis 的接口也一起挂。
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.foodorder.authuser.entity
+
+jwt:
+  secret: ${JWT_SECRET}
+  expiration: ${foodorder.auth.access-token-expiration:86400000}
+
+foodorder:
+  auth:
+    # Keep the legacy 24-hour default until clients are migrated to refresh tokens.
+    access-token-expiration: ${JWT_EXPIRATION:${AUTH_ACCESS_TOKEN_EXPIRATION:86400000}}
+    refresh-token-expiration: ${AUTH_REFRESH_TOKEN_EXPIRATION:604800000}
+    # Refresh token 最长绝对生命周期；活跃刷新只延长空闲窗口，不会无限续期。
+    refresh-token-absolute-expiration: ${AUTH_REFRESH_TOKEN_ABSOLUTE_EXPIRATION:2592000000}
+    # 旧会话索引在后台每次推进一个 SCAN 批次；完成后请求只扫描本用户的 ZSet。
+    session-index-migration-delay-ms: ${AUTH_SESSION_INDEX_MIGRATION_DELAY_MS:1000}
+    refresh-token-cookie-name: ${AUTH_REFRESH_TOKEN_COOKIE_NAME:refresh_token}
+    refresh-token-cookie-secure: ${AUTH_REFRESH_TOKEN_COOKIE_SECURE:false}
+    refresh-token-cookie-same-site: ${AUTH_REFRESH_TOKEN_COOKIE_SAME_SITE:Strict}
+    refresh-token-cookie-path: ${AUTH_REFRESH_TOKEN_COOKIE_PATH:/api/auth}
+    # Cookie 写接口的来源校验。无 Origin/Referer 的原生客户端默认兼容；
+    # 生产环境可设置 AUTH_ORIGIN_REQUIRED=true 强制浏览器带来源头。
+    origin-validation-enabled: ${AUTH_ORIGIN_VALIDATION_ENABLED:true}
+    origin-required: ${AUTH_ORIGIN_REQUIRED:false}
+    allowed-origins: ${AUTH_ALLOWED_ORIGINS:${CORS_ALLOWED_ORIGIN_PATTERN:http://localhost:5173},http://localhost:5174}
+    # 仓库没有短信通道，本机手工联调可把手机验证码写进日志。必须同时显式激活 local profile，
+    # 只开这个开关会启动失败。回显的码能直接重置对应手机号的密码，共享或公网环境不要打开。
+    local-code-echo-enabled: ${AUTH_LOCAL_CODE_ECHO_ENABLED:false}
+  # 旧地址列表接口没有分页参数；读取上限同时约束每个用户可保存的地址数量。
+  address:
+    max-per-user: ${USER_ADDRESS_MAX_PER_USER:100}
+  # 用户摘要读缓存（order/review 等服务每个列表页批量拉取）。仅读缓存、可整体关闭；
+  # 改资料提交后主动失效，注册成功后清墓碑；昵称展示的 staleness 上限即 TTL。
+  user-summary-cache:
+    enabled: ${USER_SUMMARY_CACHE_ENABLED:true}
+    ttl: ${USER_SUMMARY_CACHE_TTL:10m}
+    missing-ttl: ${USER_MISSING_CACHE_TTL:60s}
+    ttl-jitter: ${USER_SUMMARY_CACHE_TTL_JITTER:60s}
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:auth-user-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    # Callers permitted on this service's internal endpoints; once this map
+    # exists, unknown callers and the legacy shared token are both rejected.
+    inbound-tokens:
+      order-service: ${ORDER_TO_AUTH_USER_INTERNAL_TOKEN:}
+      ai-chat-service: ${AI_CHAT_TO_AUTH_USER_INTERNAL_TOKEN:}
+      merchant-service: ${MERCHANT_TO_AUTH_USER_INTERNAL_TOKEN:}
+      review-service: ${REVIEW_TO_AUTH_USER_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}
+  # 种子管理员（AdminAccountSeeder）：留空则不做任何初始化（生产默认）。
+  # 本地开发在 .env 设置 ADMIN_SEED_USERNAME / ADMIN_SEED_PASSWORD（口令至少 8 位）。
+  admin-seed:
+    username: ${ADMIN_SEED_USERNAME:}
+    password: ${ADMIN_SEED_PASSWORD:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

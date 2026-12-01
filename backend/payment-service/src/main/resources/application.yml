@@ -1,0 +1,58 @@
+server:
+  port: 9109
+
+spring:
+  config:
+    import:
+      - optional:classpath:foodorder-server-capacity.yml
+      - optional:classpath:foodorder-feign-resilience.yml
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:classpath:foodorder-logging.yml
+  application:
+    name: payment-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_HOST_PORT:13306}/payment_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=${MYSQL_USE_SSL:true}}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        username: ${NACOS_USERNAME}
+        password: ${NACOS_PASSWORD}
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.foodorder.payment.entity
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 默认只暴露 health,info，与其余服务口径一致。prometheus 含 URI 模板、调用量、
+        # 连接池等内部拓扑信息，必须由部署方显式打开（同时必须配 MANAGEMENT_PROMETHEUS_TOKEN，
+        # 否则启动期 fail-fast）。
+        include: ${MANAGEMENT_ENDPOINTS_EXPOSURE:health,info}
+
+foodorder:
+  management:
+    prometheus-token: ${MANAGEMENT_PROMETHEUS_TOKEN:}
+  internal-auth:
+    token: ${INTERNAL_TOKEN:}
+    service-name: ${spring.application.name:payment-service}
+    legacy-shared-token-enabled: ${INTERNAL_TOKEN_LEGACY_ENABLED:false}
+    # Only order-service may call payment internal endpoints; the token is mandatory.
+    inbound-tokens:
+      order-service: ${ORDER_TO_PAYMENT_INTERNAL_TOKEN:}
+    # Pairwise credentials for every Feign target; an unmapped target fails
+    # closed on first call instead of falling back to the shared token.
+    outbound-tokens:
+      order-service: ${PAYMENT_TO_ORDER_INTERNAL_TOKEN:}
+      wallet-service: ${PAYMENT_TO_WALLET_INTERNAL_TOKEN:}
+  gateway-auth:
+    token-sha256: ${GATEWAY_TOKEN_SHA256:}
+  payment:
+    refund-v2-enabled: ${PAYMENT_REFUND_V2_ENABLED:false}
+    mock-enabled: ${PAYMENT_MOCK_ENABLED:false}

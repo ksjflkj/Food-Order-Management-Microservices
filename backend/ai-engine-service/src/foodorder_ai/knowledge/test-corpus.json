@@ -1,0 +1,51 @@
+{
+  "revision": "py03-test-20261025",
+  "classification": "synthetic_test_only",
+  "documents": [
+    {
+      "id": "test-delivery", "version": "1", "title": "测试配送说明", "source": "人工合成验收语料", "role": "USER",
+      "validFrom": "2026-10-01T00:00:00+08:00", "validUntil": "2027-10-01T00:00:00+08:00",
+      "chunks": [{"id": "delivery-progress", "policyKey": "delivery-progress", "questions": ["测试订单的预计送达时间在哪里看？"], "keywords": ["配送", "送达", "进度", "催单", "外卖迟到", "预计时间"], "text": "测试样例：预计送达进度以本人订单页面展示为准。没有可核查的补偿规则时，不能承诺迟到赔付。"}]
+    },
+    {
+      "id": "test-refund", "version": "1", "title": "测试售后旧说明", "source": "人工合成过期验收语料", "role": "USER",
+      "validFrom": "2026-01-01T00:00:00+08:00", "validUntil": "2026-10-01T00:00:00+08:00",
+      "chunks": [{"id": "refund-old", "policyKey": "refund-progress", "questions": ["旧测试售后说明是什么？"], "keywords": ["退款", "售后", "到账", "旧版"], "text": "已过期测试样例：旧版测试流程不得用于当前客服回答。"}]
+    },
+    {
+      "id": "test-refund", "version": "2", "title": "测试售后说明", "source": "人工合成验收语料", "role": "USER",
+      "validFrom": "2026-10-01T00:00:00+08:00", "validUntil": "2027-10-01T00:00:00+08:00",
+      "chunks": [{"id": "refund-progress", "policyKey": "refund-progress", "questions": ["测试售后申请成功是否表示退款到账？"], "keywords": ["退款", "售后", "到账", "钱没回来", "审核", "申请成功", "资金状态"], "text": "测试样例：售后申请成功只表示申请已提交，不表示资金已到账。审核和资金进度应在本人订单页面核实；本样例没有规定到账时限。"}]
+    },
+    {
+      "id": "test-pickup", "version": "1", "title": "测试自提说明", "source": "人工合成验收语料", "role": "USER",
+      "validFrom": "2026-10-01T00:00:00+08:00", "validUntil": "2027-10-01T00:00:00+08:00",
+      "chunks": [{"id": "pickup-credential", "policyKey": "pickup-credential", "questions": ["测试自提凭证在哪里查看？"], "keywords": ["自提", "取餐", "凭证", "取餐码", "核销"], "text": "测试样例：自提凭证只在本人订单页面查看。只读客服实验会话不读取、索取或展示取餐码，也不代为核销。"}]
+    },
+    {
+      "id": "test-invoice-future", "version": "1", "title": "测试开票说明", "source": "人工合成未来验收语料", "role": "USER",
+      "validFrom": "2027-11-01T00:00:00+08:00", "validUntil": "2028-11-01T00:00:00+08:00",
+      "chunks": [{"id": "invoice-future", "policyKey": "invoice", "questions": ["测试开票说明是什么？"], "keywords": ["开票", "发票", "报销"], "text": "尚未生效的测试开票流程，不得用于当前客服回答。"}]
+    },
+    {
+      "id": "test-expired", "version": "1", "title": "测试包装说明", "source": "人工合成过期验收语料", "role": "USER",
+      "validFrom": "2026-01-01T00:00:00+08:00", "validUntil": "2026-02-01T00:00:00+08:00",
+      "chunks": [{"id": "packaging-expired", "policyKey": "packaging", "questions": ["测试包装规则是什么？"], "keywords": ["包装", "餐盒", "打包"], "text": "已过期的测试包装说明，不得作为当前规则。"}]
+    },
+    {
+      "id": "test-weather-a", "version": "1", "title": "测试雨天保障甲", "source": "人工合成冲突验收语料", "role": "USER",
+      "validFrom": "2026-10-01T00:00:00+08:00", "validUntil": "2027-10-01T00:00:00+08:00",
+      "chunks": [{"id": "weather-a", "policyKey": "weather-support", "questions": ["测试雨天保障规则是什么？"], "keywords": ["雨天保障", "暴雨", "天气保障"], "text": "冲突测试样例甲：雨天保障应由人工核实。"}]
+    },
+    {
+      "id": "test-weather-b", "version": "1", "title": "测试雨天保障乙", "source": "人工合成冲突验收语料", "role": "USER",
+      "validFrom": "2026-10-01T00:00:00+08:00", "validUntil": "2027-10-01T00:00:00+08:00",
+      "chunks": [{"id": "weather-b", "policyKey": "weather-support", "questions": ["测试雨天保障规则是什么？"], "keywords": ["雨天保障", "暴雨", "天气保障"], "text": "冲突测试样例乙：雨天保障需要重新确认后才能说明。"}]
+    },
+    {
+      "id": "test-merchant-only", "version": "1", "title": "测试商家结算说明", "source": "人工合成范围验收语料", "role": "MERCHANT",
+      "validFrom": "2026-10-01T00:00:00+08:00", "validUntil": "2027-10-01T00:00:00+08:00",
+      "chunks": [{"id": "merchant-settlement", "policyKey": "merchant-settlement", "questions": ["测试商家结算规则是什么？"], "keywords": ["商家结算", "提现", "结算"], "text": "仅供商家角色的合成测试资料，不向 USER 客服实验会话返回该片段。"}]
+    }
+  ]
+}
